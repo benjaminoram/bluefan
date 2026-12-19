@@ -1043,6 +1043,7 @@ async function discoverServices() {
     const services = await server.getPrimaryServices();
 
     log("Services discovered: " + services.length);
+    if (typeof updateHypothesisControls === "function") updateHypothesisControls();
 
     if (!services.length) {
       $("services").textContent="No permitted services returned.";
@@ -1083,6 +1084,7 @@ async function discoverServices() {
             writeCharacteristic = c;
             log("SwitchBot command characteristic identified.");
             updatePowerButtons();
+            if (typeof updateHypothesisControls === "function") updateHypothesisControls();
           }
 
           if (characteristicUUID ===
