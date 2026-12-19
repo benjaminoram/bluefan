@@ -108,14 +108,14 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="logo">✳</div>
  <div>
   <h1>SwitchBot Fan Controller · Stage 14</h1>
-  <p>WoFan2 · controlled tests of Fan Pro-derived angle-command hypotheses</p>
+  <p>WoFan2 / WoFan3 · controlled tests of Fan Pro-derived angle-command hypotheses</p>
  </div>
 </header>
 
 <section class="card">
  <h2>01 / Bluetooth connection</h2>
  <p>
- Connect directly to your fan using Bluefy.
+ Connect directly to WoFan2 or WoFan3 using Bluefy.
  Make sure the fan is powered on and Bluetooth is enabled
  on your iPhone or iPad.
  </p>
@@ -316,7 +316,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
    <button data-observation="home">Homing / centring</button>
    <button data-observation="none">No movement</button>
   </div>
-  <div class="note" id="candidateFeedback">Connect WoFan2 to enable the test.</div>
+  <div class="note" id="candidateFeedback">Connect WoFan2 or WoFan3 to enable the test.</div>
  </div>
  <div class="actions" style="margin-top:12px">
   <button id="copyCandidateResults">Copy candidate results</button>
@@ -327,11 +327,11 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 
 
 <section class="card" id="fan2HypothesisLab">
- <h2>10 / Fan Pro-derived angle-command test (unverified on WoFan2)</h2>
- <p><strong>Important:</strong> These byte patterns were recovered from the separate Fan Pro service, not the WoFan2 implementation. They are experimental hypotheses only. They may be ignored by WoFan2. Send one command at a time, keep the fan clear, and stop if movement is unexpected. Do not run an automatic sweep.</p>
+ <h2>10 / Fan Pro-derived angle-command test (unverified on WoFan2 and WoFan3)</h2>
+ <p><strong>Important:</strong> These byte patterns were recovered from the separate Fan Pro service, not the WoFan2 or WoFan3 implementation. They are experimental hypotheses only. Either fan may ignore them. Send one command at a time, keep the fan clear, and stop if movement is unexpected. Do not run an automatic sweep.</p>
  <div class="control-group">
   <div class="control-heading">TWO PARAMETER BYTES</div>
-  <p class="note">The app code constructs <code>57 0F 41 02 04 LR UD</code> and <code>57 0F 41 02 05 LR UD</code>. The meanings and accepted values of LR and UD on WoFan2 are unknown. Start with the defaults only if you are comfortable testing an unverified command.</p>
+  <p class="note">The app code constructs <code>57 0F 41 02 04 LR UD</code> and <code>57 0F 41 02 05 LR UD</code>. The meanings and accepted values of LR and UD on WoFan2 and WoFan3 are unknown. Start with the defaults only if you are comfortable testing an unverified command.</p>
   <label class="field-label" for="lrByte">Left/right parameter (hex)</label>
   <select id="lrByte" class="control-select">
    <option value="00">00</option><option value="01">01</option><option value="02">02</option><option value="03">03</option><option value="05">05</option><option value="0A">0A</option><option value="1E">1E</option><option value="2D">2D</option><option value="5A">5A</option><option value="FF">FF</option>
@@ -346,7 +346,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
    <button id="send0204" disabled>Send 02 04 pattern</button>
    <button id="send0205" disabled>Send 02 05 pattern</button>
   </div>
-  <div class="note" id="hypothesisFeedback">Connect to WoFan2 to enable these experimental writes.</div>
+  <div class="note" id="hypothesisFeedback">Connect to WoFan2 or WoFan3 to enable these experimental writes.</div>
  </div>
  <div class="control-group">
   <div class="control-heading">SINGLE CUSTOM HEX COMMAND</div>
@@ -990,7 +990,7 @@ async function connect() {
     setStatus("Waiting for device selection...");
     log("Starting Bluetooth device selection.");
 
-    log("Bluetooth chooser filter: device name starts with WoFan.");
+    log("Bluetooth chooser filter: device name starts with WoFan (WoFan2 and WoFan3 are both selectable).");
     device = await navigator.bluetooth.requestDevice({
       filters: [{ namePrefix: "WoFan" }],
       optionalServices: STANDARD_SERVICES
@@ -1384,10 +1384,10 @@ async function sendHypothesis(bytes, label) {
     return;
   }
   const hex = candidateHex(bytes);
-  if (!confirm("Send this unverified command to WoFan2?\n\n" + hex +
+  if (!confirm("Send this unverified command to " + (device && device.name ? device.name : "the selected fan") + "?\n\n" + hex +
       "\n\nThis pattern comes from the separate Fan Pro service and may not be supported by WoFan2. Continue only with the fan clear.")) return;
   try {
-    await writeBLE(bytes, "UNVERIFIED WoFan2 hypothesis: " + label);
+    await writeBLE(bytes, "UNVERIFIED WoFan2/WoFan3 hypothesis: " + label);
     $("hypothesisFeedback").textContent = "GATT write completed: " + hex +
       ". This does NOT prove WoFan2 accepted the command; observe the fan and notifications.";
     hypothesisObservations.push({time:new Date().toLocaleTimeString(), command:hex, label, result:"awaiting observation"});
@@ -1402,7 +1402,7 @@ $("sendCustomHex").addEventListener("click", async () => {
   try {
     const bytes = parseHexBytes($("customHex").value);
     if (bytes.length < 5 || bytes.length > 20) throw new Error("Command length must be 5–20 bytes.");
-    if (!confirm("Send exact custom bytes to WoFan2?\n\n" + candidateHex(bytes) +
+    if (!confirm("Send exact custom bytes to " + (device && device.name ? device.name : "the selected fan") + "?\n\n" + candidateHex(bytes) +
       "\n\nOnly proceed if you understand this command is experimental.")) return;
     await writeBLE(bytes, "CUSTOM EXPERIMENTAL command");
     $("customHexFeedback").textContent = "GATT write completed: " + candidateHex(bytes) +
