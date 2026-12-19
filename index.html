@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111713">
+<title>SwitchBot Standing Fan Control 7.0</title>
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#111713;
+  --panel:#1c251f;
+  --line:#35443a;
+  --green:#b8ed91;
+  --muted:#a0afa3;
+  --white:#f3f7f1;
+  --red:#ff8585;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--white);
+  font-family:system-ui,-apple-system,sans-serif;
+}
+main{max-width:760px;margin:auto;padding:25px 17px 60px}
+header{display:flex;align-items:center;gap:13px;margin-bottom:25px}
+.logo{
+  width:45px;height:45px;border-radius:14px;
+  background:var(--green);color:#172017;
+  display:grid;place-items:center;font-size:24px
+}
+h1{font-size:19px;margin:0}
+header p{font-size:12px;color:var(--muted);margin:4px 0 0}
+.card{
+  background:var(--panel);border:1px solid var(--line);
+  border-radius:16px;padding:19px;margin-bottom:14px
+}
+h2{font-size:15px;margin:0 0 15px}
+p{font-size:13px;line-height:1.6;color:var(--muted)}
+button{
+  border:1px solid var(--line);border-radius:10px;
+  padding:13px 15px;background:#29352c;color:var(--white);
+  font-size:13px;font-weight:600
+}
+button.primary{background:var(--green);color:#172017;border-color:var(--green)}
+button:disabled{opacity:.4}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.actions button{flex:1}
+.status{
+  display:flex;align-items:center;gap:9px;
+  font-size:12px;color:var(--muted);margin-top:15px
+}
+.dot{width:9px;height:9px;background:#66736a;border-radius:50%}
+.dot.on{background:var(--green)}
+.device{
+  font-size:18px;font-weight:700;margin-bottom:5px
+}
+small{font-size:11px;color:var(--muted)}
+.result{
+  padding:13px 0;border-bottom:1px solid var(--line);
+  overflow-wrap:anywhere
+}
+.result:last-child{border:0}
+.uuid{font-family:monospace;font-size:12px;color:var(--green)}
+.props{font-size:11px;color:var(--muted);margin-top:6px}
+.tag{
+ display:inline-block;padding:4px 7px;border-radius:6px;
+ background:#304033;color:var(--green);font-size:10px;margin:3px 3px 0 0
+}
+#log{
+ white-space:pre-wrap;overflow-wrap:anywhere;
+ font:11px/1.6 monospace;color:#c0d2c3;
+ max-height:320px;overflow:auto
+}
+.note{font-size:11px;color:var(--muted);line-height:1.6}
+.hidden{display:none}
+footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="logo">✳</div>
+ <div>
+  <h1>SwitchBot BLE Explorer</h1>
+  <p>Standing Circulator Fan · status display and verified power control</p>
+ </div>
+</header>
+
+<section class="card">
+ <h2>01 / Bluetooth connection</h2>
+ <p>
+ Connect directly to your fan using Bluefy.
+ Make sure the fan is powered on and Bluetooth is enabled
+ on your iPhone or iPad.
+ </p>
+ <div class="actions">
+  <button class="primary" id="connect">⌁ Find & connect fan</button>
+  <button id="disconnect" disabled>Disconnect</button>
+ </div>
+ <div class="status">
+  <span class="dot" id="dot"></span>
+  <span id="status">Not connected</span>
+ </div>
+</section>
+
+<section class="card hidden" id="deviceCard">
+ <h2>02 / Connected device</h2>
+ <div class="device" id="deviceName">--</div>
+ <small id="deviceId">Device identifier unavailable</small>
+ <p id="deviceInfo"></p>
+</section>
+
+<section class="card">
+ <h2>03 / GATT services</h2>
+ <p>
+ Services and characteristics exposed to this web page
+ will appear below. The SwitchBot notification channel will be enabled, then two
+ read-only information requests will populate the fan status display.
+ </p>
+ <div id="services">
+  <p>Connect to your fan to begin discovery.</p>
+ </div>
+</section>
+
+
+<section class="card hidden" id="fanStatusCard">
+ <h2>06 / Live fan status</h2>
+ <div class="result"><small>Power</small><div class="device" id="fanPower">--</div></div>
+ <div class="result"><small>Fan speed</small><div class="device" id="fanSpeed">--</div></div>
+ <div class="result"><small>Mode</small><div class="device" id="fanMode">--</div></div>
+ <div class="result"><small>Battery</small><div class="device" id="fanBattery">--</div></div>
+ <div class="result"><small>Firmware</small><div class="device" id="fanFirmware">--</div></div>
+ <div class="result"><small>Horizontal oscillation</small><div class="device" id="fanHorizontal">--</div></div>
+ <div class="result"><small>Vertical oscillation</small><div class="device" id="fanVertical">--</div></div>
+ <div class="result"><small>Horizontal sweep angle</small><div class="device" id="fanHAngle">--</div></div>
+ <div class="result"><small>Vertical sweep angle</small><div class="device" id="fanVAngle">--</div></div>
+ <div class="result"><small>Charging</small><div class="device" id="fanCharging">--</div></div>
+ <div class="result"><small>Child lock</small><div class="device" id="fanChildLock">--</div></div>
+ <div class="result"><small>Display</small><div class="device" id="fanDisplay">--</div></div>
+ <div class="result"><small>Sound</small><div class="device" id="fanSound">--</div></div>
+ <div class="result"><small>Auto recenter</small><div class="device" id="fanAutoRecenter">--</div></div>
+ <p class="note">Status is read from the fan. Power commands are available below.</p>
+</section>
+
+<section class="card" id="fanControlCard">
+ <h2>07 / Fan power control</h2>
+ <p>
+ These buttons send the documented Standing Fan power command.
+ The app then requests fresh status and only updates the displayed
+ power state when a new fan status packet arrives.
+ </p>
+ <div class="actions">
+  <button class="primary" id="powerOn" disabled>Power On</button>
+  <button id="powerOff" disabled>Power Off</button>
+ </div>
+ <p class="note" id="controlNote">Connect to a fan to enable power controls.</p>
+</section>
+
+<section class="card">
+ <h2>04 / Diagnostic log</h2>
+ <div id="log">Waiting for Bluetooth connection...</div>
+ <div class="actions" style="margin-top:15px">
+  <button id="copy">Copy diagnostic report</button>
+  <button id="clear">Clear log</button>
+ </div>
+</section>
+
+<section class="card">
+ <h2>05 / Next steps</h2>
+ <p>
+ The SwitchBot service has been identified. This version displays
+ decoded fan status and provides verified Power On/Off commands:
+ </p>
+ <div>
+  <span class="tag">Fan power</span>
+  <span class="tag">Fan speed</span>
+  <span class="tag">Operating modes</span>
+  <span class="tag">Horizontal angle</span>
+  <span class="tag">Vertical angle</span>
+  <span class="tag">Night light</span>
+  <span class="tag">Battery status</span>
+  <span class="tag">Power On / Off</span>
+ </div>
+</section>
+
+<footer>SWITCHBOT · LOCAL BLUETOOTH STATUS & POWER CONTROL 7.0</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+let device = null;
+let server = null;
+let report = [];
+let writeCharacteristic = null;
+let notifyCharacteristic = null;
+let pendingResponseResolve = null;
+let extendedInfoResponse = null;
+let basicInfoResponse = null;
+let fanIsOn = null;
+let connecting = false;
+
+const STANDARD_SERVICES = [
+  "00001800-0000-1000-8000-00805f9b34fb",
+  "00001801-0000-1000-8000-00805f9b34fb",
+  "0000180a-0000-1000-8000-00805f9b34fb",
+  "0000180f-0000-1000-8000-00805f9b34fb",
+  "cba20d00-224d-11e6-9fb8-0002a5d5c51b"
+];
+
+function log(message) {
+  const time = new Date().toLocaleTimeString();
+  const line = `[${time}] ${message}`;
+  report.push(line);
+  $("log").textContent = report.join("\n");
+}
+
+function setStatus(text,connected=false) {
+  $("status").textContent=text;
+  $("dot").classList.toggle("on",connected);
+}
+
+function bytesToHex(dataView) {
+  return Array.from(new Uint8Array(
+    dataView.buffer,
+    dataView.byteOffset,
+    dataView.byteLength
+  )).map(byte => byte.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+}
+
+function handleNotification(event) {
+  const value = event.target.value;
+  const hex = bytesToHex(value);
+  log("NOTIFICATION received (" + value.byteLength + " bytes): " + hex);
+  const packet = Array.from(new Uint8Array(
+    value.buffer, value.byteOffset, value.byteLength
+  ));
+  if (packet.length === 20 && packet[0] === 0x01) {
+    extendedInfoResponse = packet;
+    renderFanStatus();
+  } else if (packet.length === 6 && packet[0] === 0x01) {
+    basicInfoResponse = packet;
+    renderFanStatus();
+  }
+  if (pendingResponseResolve) {
+    const resolve = pendingResponseResolve;
+    pendingResponseResolve = null;
+    resolve(hex);
+  }
+}
+
+
+function yesNo(value) {
+  return value ? "On" : "Off";
+}
+
+function renderFanStatus() {
+  if (!extendedInfoResponse) return;
+
+  const d = extendedInfoResponse;
+  const battery = d[2] & 0x7F;
+  const charging = !!(d[2] & 0x80);
+  const flags = d[3];
+  const isOn = !!(flags & 0x80);
+  fanIsOn = isOn;
+  updatePowerButtons();
+  const horizontal = !!(flags & 0x40);
+  const vertical = !!(flags & 0x20);
+  const childLock = !!(flags & 0x01);
+  const display = !!(flags & 0x02);
+  const autoRecenter = !!(flags & 0x18);
+  const modeCode = d[8] & 0x07;
+  const modes = {
+    1: "Normal",
+    2: "Natural",
+    3: "Sleep",
+    4: "Baby",
+    5: "Custom natural"
+  };
+  const hAngle = d[4];
+  const vAngleRaw = d[6];
+  const vAngle = vAngleRaw === 95 ? "90° (raw 95)" : (vAngleRaw + "°");
+  const speed = d[9];
+  const sound = (d[10] & 0x7F) !== 0;
+
+  $("fanPower").textContent = yesNo(isOn);
+  $("fanSpeed").textContent = speed + "%";
+  $("fanMode").textContent = modes[modeCode] || ("Unknown (" + modeCode + ")");
+  $("fanBattery").textContent = battery + "%" + (charging ? " · Charging" : "");
+  $("fanHorizontal").textContent = yesNo(horizontal);
+  $("fanVertical").textContent = yesNo(vertical);
+  $("fanHAngle").textContent = hAngle + "°";
+  $("fanVAngle").textContent = vAngle;
+  $("fanCharging").textContent = yesNo(charging);
+  $("fanChildLock").textContent = yesNo(childLock);
+  $("fanDisplay").textContent = yesNo(display);
+  $("fanSound").textContent = yesNo(sound);
+  if ($("fanAutoRecenter")) {
+    $("fanAutoRecenter").textContent = yesNo(autoRecenter);
+  }
+
+  if (basicInfoResponse && basicInfoResponse.length > 2) {
+    $("fanFirmware").textContent = (basicInfoResponse[2] / 10).toFixed(1);
+  } else {
+    $("fanFirmware").textContent = "Not received";
+  }
+
+  $("fanStatusCard").classList.remove("hidden");
+  log("Fan status decoded from the Standing Fan response.");
+}
+
+function updatePowerButtons() {
+  const connected = !!(server && server.connected && writeCharacteristic);
+  $("powerOn").disabled = !connected || fanIsOn === true;
+  $("powerOff").disabled = !connected || fanIsOn === false;
+  $("controlNote").textContent = !connected
+    ? "Connect to a fan to enable power controls."
+    : fanIsOn === null
+      ? "Connected. Waiting for a status packet before enabling controls."
+      : "Current reported state: " + (fanIsOn ? "ON" : "OFF") + ".";
+}
+
+async function sendPowerCommand(turnOn) {
+  if (!server || !server.connected || !writeCharacteristic) {
+    log("Power command blocked: no connected fan.");
+    return;
+  }
+
+  const command = turnOn
+    ? [0x57, 0x0F, 0x41, 0x01, 0x01]
+    : [0x57, 0x0F, 0x41, 0x01, 0x02];
+  const label = turnOn ? "Power ON" : "Power OFF";
+
+  $("powerOn").disabled = true;
+  $("powerOff").disabled = true;
+  $("controlNote").textContent = label + " command sent; verifying fan status...";
+
+  try {
+    log("Sending documented " + label + " command: " +
+      command.map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" "));
+
+    if (writeCharacteristic.properties.write) {
+      await writeCharacteristic.writeValueWithResponse(new Uint8Array(command));
+    } else if (writeCharacteristic.properties.writeWithoutResponse) {
+      await writeCharacteristic.writeValueWithoutResponse(new Uint8Array(command));
+    } else {
+      throw new Error("Command characteristic does not support writing.");
+    }
+
+    log(label + " command write completed.");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await sendReadOnlyRequest(
+      [0x57, 0x0F, 0x42, 0x81, 0x02],
+      "Status refresh after " + label
+    );
+    $("controlNote").textContent =
+      "Command transmitted. Check the reported Power value above.";
+  } catch (error) {
+    log(label + " ERROR: " +
+      (error && error.name ? error.name + ": " : "") +
+      (error && error.message ? error.message : String(error)));
+    $("controlNote").textContent = "Command failed; see diagnostic log.";
+  } finally {
+    updatePowerButtons();
+  }
+}
+
+async function sendReadOnlyRequest(bytes, label) {
+  if (!writeCharacteristic || !notifyCharacteristic) {
+    log("Cannot send " + label + ": required characteristic missing.");
+    return;
+  }
+
+  let timeoutId;
+  const responsePromise = new Promise(resolve => {
+    pendingResponseResolve = resolve;
+    timeoutId = setTimeout(() => {
+      if (pendingResponseResolve === resolve) {
+        pendingResponseResolve = null;
+      }
+      resolve(null);
+    }, 3000);
+  });
+
+  try {
+    log("Sending " + label + ": " +
+      Array.from(bytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" "));
+    await writeCharacteristic.writeValueWithResponse(new Uint8Array(bytes));
+    log(label + " sent; waiting for response...");
+    const response = await responsePromise;
+    if (response === null) {
+      log("No notification response received for " + label + " within 3 seconds.");
+    } else {
+      log(label + " response captured: " + response);
+    }
+  } catch(error) {
+    pendingResponseResolve = null;
+    log(label + " ERROR: " + error.name + ": " + error.message);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function properties(c) {
+  const p = c.properties;
+  return [
+    p.read && "READ",
+    p.write && "WRITE",
+    p.writeWithoutResponse && "WRITE WITHOUT RESPONSE",
+    p.notify && "NOTIFY",
+    p.indicate && "INDICATE"
+  ].filter(Boolean);
+}
+
+function handleDisconnect() {
+  server=null;
+  writeCharacteristic=null;
+  notifyCharacteristic=null;
+  fanIsOn=null;
+  updatePowerButtons();
+  $("disconnect").disabled=true;
+  $("deviceCard").classList.add("hidden");
+  setStatus("Disconnected",false);
+  log("Bluetooth device disconnected.");
+}
+
+async function connect() {
+  if (connecting) return;
+  connecting = true;
+
+  if (!navigator.bluetooth) {
+    connecting = false;
+    log("ERROR: Web Bluetooth is unavailable.");
+    setStatus("Web Bluetooth unavailable");
+    return;
+  }
+
+  try {
+    $("connect").disabled=true;
+    setStatus("Preparing Bluetooth connection...");
+
+    if (device && device.gatt && device.gatt.connected) {
+      log("Disconnecting the previously selected fan before choosing another.");
+      device.gatt.disconnect();
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+
+    server = null;
+    writeCharacteristic = null;
+    notifyCharacteristic = null;
+    extendedInfoResponse = null;
+    basicInfoResponse = null;
+    fanIsOn = null;
+    $("fanStatusCard").classList.add("hidden");
+    $("deviceCard").classList.add("hidden");
+    $("services").innerHTML = "<p>Waiting for device selection.</p>";
+    $("disconnect").disabled = true;
+    updatePowerButtons();
+
+    setStatus("Waiting for device selection...");
+    log("Starting Bluetooth device selection.");
+
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices:true,
+      optionalServices:STANDARD_SERVICES
+    });
+
+    log("Selected: " + (device.name || "Unnamed device"));
+    log("Connecting to GATT server...");
+
+    device.addEventListener(
+      "gattserverdisconnected",handleDisconnect
+    );
+
+    server = await device.gatt.connect();
+
+    $("deviceCard").classList.remove("hidden");
+    $("deviceName").textContent=device.name || "Unnamed BLE device";
+    $("deviceId").textContent="ID: " + device.id;
+    $("deviceInfo").textContent=
+      "Connected successfully. Discovering permitted services.";
+
+    $("disconnect").disabled=false;
+    setStatus("Bluetooth connected",true);
+
+    await discoverServices();
+
+  } catch(error) {
+    const errorName = error && error.name ? error.name : "Unknown error";
+    const errorMessage = error && error.message ? error.message : String(error);
+    if (errorName === "AbortError") {
+      log("Device selection cancelled.");
+      setStatus("Selection cancelled");
+    } else {
+      log("ERROR: " + errorName + ": " + errorMessage);
+      setStatus("Connection failed");
+    }
+  } finally {
+    $("connect").disabled=false;
+    connecting = false;
+    updatePowerButtons();
+  }
+}
+
+async function discoverServices() {
+  $("services").innerHTML="";
+  log("Enumerating accessible GATT services...");
+
+  try {
+    const services = await server.getPrimaryServices();
+
+    log("Services discovered: " + services.length);
+
+    if (!services.length) {
+      $("services").textContent="No permitted services returned.";
+      return;
+    }
+
+    for (const service of services) {
+      const section=document.createElement("div");
+      section.className="result";
+
+      const title=document.createElement("div");
+      title.textContent="Service: " + service.uuid;
+      title.className="uuid";
+      section.appendChild(title);
+
+      log("SERVICE " + service.uuid);
+
+      try {
+        const characteristics =
+          await service.getCharacteristics();
+
+        log("  Characteristics: " + characteristics.length);
+
+        for (const c of characteristics) {
+          const item=document.createElement("div");
+          item.style.marginTop="12px";
+
+          const uuid=document.createElement("div");
+          uuid.className="uuid";
+          uuid.textContent=c.uuid;
+          item.appendChild(uuid);
+
+          const props=properties(c);
+          const characteristicUUID = c.uuid.toLowerCase();
+
+          if (characteristicUUID ===
+              "cba20002-224d-11e6-9fb8-0002a5d5c51b") {
+            writeCharacteristic = c;
+            log("SwitchBot command characteristic identified.");
+            updatePowerButtons();
+          }
+
+          if (characteristicUUID ===
+              "cba20003-224d-11e6-9fb8-0002a5d5c51b") {
+            notifyCharacteristic = c;
+            log("SwitchBot notification characteristic identified.");
+            c.addEventListener(
+              "characteristicvaluechanged",
+              handleNotification
+            );
+          }
+
+          const badges=document.createElement("div");
+
+          props.forEach(p=>{
+            const badge=document.createElement("span");
+            badge.className="tag";
+            badge.textContent=p;
+            badges.appendChild(badge);
+          });
+
+          item.appendChild(badges);
+          section.appendChild(item);
+
+          log("  CHARACTERISTIC " + c.uuid);
+          log("    Properties: " + (props.join(", ") || "none"));
+
+          // Only read the standard battery level characteristic.
+          const batteryUUID =
+            "00002a19-0000-1000-8000-00805f9b34fb";
+
+          if (c.uuid.toLowerCase()===batteryUUID && c.properties.read) {
+            try {
+              const value=await c.readValue();
+              log("    Battery level: " + value.getUint8(0) + "%");
+            } catch(e) {
+              log("    Battery read failed: " + e.message);
+            }
+          }
+        }
+      } catch(error) {
+        log("  Characteristic discovery failed: " + error.message);
+      }
+
+      $("services").appendChild(section);
+    }
+
+    log("GATT discovery complete.");
+
+    if (notifyCharacteristic) {
+      try {
+        await notifyCharacteristic.startNotifications();
+        log("Notifications enabled. Waiting for fan data.");
+      } catch(error) {
+        log("NOTIFICATION SETUP ERROR: " + error.name + ": " + error.message);
+      }
+    } else {
+      log("SwitchBot notification characteristic was not found.");
+    }
+
+    if (writeCharacteristic && notifyCharacteristic) {
+      await sendReadOnlyRequest(
+        [0x57, 0x0F, 0x42, 0x81, 0x02],
+        "Standing Fan extended information request"
+      );
+
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      await sendReadOnlyRequest(
+        [0x57, 0x02],
+        "Standard basic information request"
+      );
+    } else {
+      log("Cannot request device information: required characteristic missing.");
+    }
+
+    log("Status requests complete. Power controls are available when a valid status packet is received.");
+
+  } catch(error) {
+    log("SERVICE DISCOVERY ERROR: " + error.message);
+    $("services").textContent=error.message;
+  }
+}
+
+$("connect").addEventListener("click",connect);
+$("powerOn").addEventListener("click", () => sendPowerCommand(true));
+$("powerOff").addEventListener("click", () => sendPowerCommand(false));
+
+$("disconnect").addEventListener("click",()=>{
+  if (device && device.gatt.connected) {
+    device.gatt.disconnect();
+  }
+});
+
+$("clear").addEventListener("click",()=>{
+  report=[];
+  $("log").textContent="";
+});
+
+$("copy").addEventListener("click",async()=>{
+  try {
+    await navigator.clipboard.writeText(report.join("\n"));
+    $("copy").textContent="Copied!";
+    setTimeout(()=> $("copy").textContent="Copy diagnostic report",1800);
+  } catch(e) {
+    log("Clipboard error: " + e.message);
+  }
+});
+
+log("Explorer initialised.");
+log("Browser: " + navigator.userAgent);
+log("Secure context: " + window.isSecureContext);
+log("Web Bluetooth: " + !!navigator.bluetooth);
+</script>
+</body>
+</html>
