@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Standing Fan Diagnostic Console 8.0</title>
+<title>SwitchBot Standing Fan Controller 9.0</title>
 <style>
 :root {
   color-scheme:dark;
@@ -77,6 +77,18 @@ input, select{
   background:#121a15;color:var(--white);font:13px monospace;margin:7px 0 12px
 }
 .field-label{font-size:11px;color:var(--muted);display:block;margin-top:10px}
+.controller-state{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 14px;background:#121a15;border:1px solid var(--line);
+  border-radius:12px;margin-bottom:14px
+}
+.controller-state strong{font-size:18px}
+.speed-readout{font-size:30px;font-weight:750;color:var(--green);text-align:center;margin:8px 0}
+input[type=range]{padding:0;height:30px;accent-color:var(--green);margin:12px 0}
+input[type=number]{max-width:130px}
+details.card summary{cursor:pointer;font-size:14px;font-weight:650}
+details.card[open] summary{margin-bottom:15px}
+.controller-actions button{min-height:48px}
 .console-output{
   white-space:pre-wrap;overflow-wrap:anywhere;background:#121a15;
   border:1px solid var(--line);border-radius:9px;padding:11px;
@@ -91,8 +103,8 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 <header>
  <div class="logo">✳</div>
  <div>
-  <h1>SwitchBot BLE Explorer</h1>
-  <p>Standing Circulator Fan · BLE diagnostics and restricted command console</p>
+  <h1>SwitchBot Fan Controller</h1>
+  <p>Standing Circulator Fan · live control panel</p>
  </div>
 </header>
 
@@ -124,8 +136,8 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <h2>03 / GATT services</h2>
  <p>
  Services and characteristics exposed to this web page
- will appear below. The SwitchBot notification channel will be enabled, then two
- read-only information requests will populate the fan status display.
+ will appear below. The SwitchBot notification channel will be enabled, then the fan's live
+ status will populate the controller and status display.
  </p>
  <div id="services">
   <p>Connect to your fan to begin discovery.</p>
@@ -149,24 +161,35 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="result"><small>Display</small><div class="device" id="fanDisplay">--</div></div>
  <div class="result"><small>Sound</small><div class="device" id="fanSound">--</div></div>
  <div class="result"><small>Auto recenter</small><div class="device" id="fanAutoRecenter">--</div></div>
- <p class="note">Status is read from the fan. Power commands are available below.</p>
+ <p class="note">Status updates are read from the fan, including immediate 19-byte change notifications.</p>
 </section>
 
 <section class="card" id="fanControlCard">
- <h2>07 / Fan power control</h2>
- <p>
- These buttons send the documented Standing Fan power command.
- The app then requests fresh status and only updates the displayed
- power state when a new fan status packet arrives.
- </p>
- <div class="actions">
+ <h2>07 / Fan controller</h2>
+ <div class="controller-state">
+  <div>
+   <small>POWER STATE</small>
+   <div><strong id="controllerPower">Not connected</strong></div>
+  </div>
+  <small id="controllerDevice">Select a fan to begin</small>
+ </div>
+ <div class="actions controller-actions">
   <button class="primary" id="powerOn" disabled>Power On</button>
   <button id="powerOff" disabled>Power Off</button>
  </div>
- <p class="note" id="controlNote">Connect to a fan to enable power controls.</p>
+ <div style="margin-top:20px">
+  <small>FAN SPEED</small>
+  <div class="speed-readout"><span id="speedSliderValue">20</span><span style="font-size:15px">%</span></div>
+  <input id="speedSlider" type="range" min="1" max="100" step="1" value="20" disabled>
+  <div class="actions controller-actions">
+   <button class="primary" id="applySpeed" disabled>Apply speed</button>
+   <button id="speedFromFan" disabled>Use fan's current speed</button>
+  </div>
+ </div>
+ <p class="note" id="controlNote">Connect to a fan to enable controls. Changes are sent only when you press the corresponding button.</p>
 </section>
 
-<section class="card" id="commandConsole">
+<details class="card" id="commandConsole"><summary>Advanced Bluetooth tools</summary>
  <h2>08 / Bluetooth command console</h2>
  <p>
  Send only commands recognised by the Standing Fan protocol reference.
@@ -195,7 +218,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
   <button id="powerAndSpeed" disabled>Power on + set 20%</button>
  </div>
  <div class="console-output" id="consoleResult">Waiting for a fan connection.</div>
-</section>
+</details>
 
 <section class="card">
  <h2>04 / Diagnostic log</h2>
@@ -210,7 +233,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <h2>05 / Next steps</h2>
  <p>
  The SwitchBot service has been identified. This version displays
- decoded fan status, Power On/Off, and a restricted diagnostic console:
+ live fan status, power and speed control, with advanced diagnostics:
  </p>
  <div>
   <span class="tag">Fan power</span>
@@ -225,7 +248,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · LOCAL BLE DIAGNOSTIC CONSOLE 8.0</footer>
+<footer>SWITCHBOT · STANDING FAN CONTROLLER 9.0</footer>
 </main>
 
 <script>
@@ -280,6 +303,11 @@ function handleNotification(event) {
   if (packet.length === 20 && packet[0] === 0x01) {
     extendedInfoResponse = packet;
     renderFanStatus();
+  } else if (packet.length === 19 && packet[0] === 0x01) {
+    // Unsolicited state-change notifications omit the second header byte.
+    // Insert the 0x02 marker so both packet shapes share one decoder.
+    extendedInfoResponse = [packet[0], 0x02, ...packet.slice(1)];
+    renderFanStatus();
   } else if (packet.length === 6 && packet[0] === 0x01) {
     basicInfoResponse = packet;
     renderFanStatus();
@@ -327,6 +355,11 @@ function renderFanStatus() {
 
   $("fanPower").textContent = yesNo(isOn);
   $("fanSpeed").textContent = speed + "%";
+  $("controllerPower").textContent = isOn ? "ON" : "OFF";
+  $("controllerDevice").textContent = device && device.name ? device.name : "Connected fan";
+  $("speedSliderValue").textContent = speed;
+  $("speedSlider").value = Math.max(1, Math.min(100, speed));
+  $("speedValue").value = Math.max(1, Math.min(100, speed));
   $("fanMode").textContent = modes[modeCode] || ("Unknown (" + modeCode + ")");
   $("fanBattery").textContent = battery + "%" + (charging ? " · Charging" : "");
   $("fanHorizontal").textContent = yesNo(horizontal);
@@ -356,10 +389,14 @@ function updatePowerButtons() {
   $("powerOn").disabled = !connected || fanIsOn === true;
   $("powerOff").disabled = !connected || fanIsOn === false;
   $("controlNote").textContent = !connected
-    ? "Connect to a fan to enable power controls."
+    ? "Connect to a fan to enable controls. Changes are sent only when you press the corresponding button."
     : fanIsOn === null
-      ? "Connected. Waiting for a status packet before enabling controls."
-      : "Current reported state: " + (fanIsOn ? "ON" : "OFF") + ".";
+      ? "Connected. Waiting for the first fan status packet."
+      : "Connected to " + (device && device.name ? device.name : "fan") +
+        " · reported power " + (fanIsOn ? "ON" : "OFF") + ".";
+  $("speedSlider").disabled = !connected;
+  $("applySpeed").disabled = !connected;
+  $("speedFromFan").disabled = !connected || !extendedInfoResponse;
   ["readExtended","readBasic"].forEach(id => $(id).disabled = !connected);
   ["sendManual","setSpeed","powerAndSpeed"].forEach(id => $(id).disabled = !connected);
 }
@@ -544,6 +581,28 @@ async function powerOnThenSetTwenty() {
   }
 }
 
+async function applySliderSpeed() {
+  const speed = Number($("speedSlider").value);
+  if (!Number.isInteger(speed) || speed < 1 || speed > 100) return;
+  $("speedValue").value = speed;
+  const bytes = [0x57,0x0F,0x41,0x03,0x02,speed];
+  const description = "Set fan speed to " + speed + "%";
+  try {
+    await sendConsoleBytes(bytes, description, false);
+  } catch (error) {
+    $("controlNote").textContent = "Speed command failed: " + error.message;
+    log("SPEED CONTROL ERROR: " + error.message);
+  }
+}
+
+function useCurrentFanSpeed() {
+  if (!extendedInfoResponse) return;
+  const speed = extendedInfoResponse[9];
+  $("speedSlider").value = Math.max(1, Math.min(100, speed));
+  $("speedSliderValue").textContent = speed;
+  $("speedValue").value = speed;
+}
+
 async function sendReadOnlyRequest(bytes, label) {
   if (!writeCharacteristic || !notifyCharacteristic) {
     log("Cannot send " + label + ": required characteristic missing.");
@@ -596,6 +655,11 @@ function handleDisconnect() {
   writeCharacteristic=null;
   notifyCharacteristic=null;
   fanIsOn=null;
+  extendedInfoResponse=null;
+  basicInfoResponse=null;
+  $("controllerPower").textContent="Disconnected";
+  $("controllerDevice").textContent="Select a fan to begin";
+  $("fanStatusCard").classList.add("hidden");
   updatePowerButtons();
   $("disconnect").disabled=true;
   $("deviceCard").classList.add("hidden");
@@ -655,6 +719,8 @@ async function connect() {
 
     $("deviceCard").classList.remove("hidden");
     $("deviceName").textContent=device.name || "Unnamed BLE device";
+    $("controllerDevice").textContent=device.name || "Connected fan";
+    $("controllerPower").textContent="Reading…";
     $("deviceId").textContent="ID: " + device.id;
     $("deviceInfo").textContent=
       "Connected successfully. Discovering permitted services.";
@@ -816,6 +882,11 @@ async function discoverServices() {
 $("connect").addEventListener("click",connect);
 $("powerOn").addEventListener("click", () => sendPowerCommand(true));
 $("powerOff").addEventListener("click", () => sendPowerCommand(false));
+$("speedSlider").addEventListener("input", () => {
+  $("speedSliderValue").textContent = $("speedSlider").value;
+});
+$("applySpeed").addEventListener("click", applySliderSpeed);
+$("speedFromFan").addEventListener("click", useCurrentFanSpeed);
 $("readExtended").addEventListener("click", () =>
   sendReadOnlyRequest([0x57,0x0F,0x42,0x81,0x02], "Manual extended status request"));
 $("readBasic").addEventListener("click", () =>
