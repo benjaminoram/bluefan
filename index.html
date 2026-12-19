@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Standing Fan Controller 10.0</title>
+<title>SwitchBot Fan Controller 11.0 · BLE Trace</title>
 <style>
 :root {
   color-scheme:dark;
@@ -108,7 +108,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="logo">✳</div>
  <div>
   <h1>SwitchBot Fan Controller</h1>
-  <p>Standing Circulator Fan · light, sweep and tilt controls</p>
+  <p>WoFan2 · controls with Bluetooth TX/RX trace</p>
  </div>
 </header>
 
@@ -252,7 +252,23 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 </details>
 
 <section class="card">
- <h2>04 / Diagnostic log</h2>
+ <h2>04 / Positioning investigation</h2>
+ <p>Bluetooth trace records every command this page sends to the fan and every notification the fan returns. It cannot intercept commands sent by the separate SwitchBot app. No undocumented positioning commands are sent by this build.</p>
+ <div class="actions">
+  <button id="markLeft">Mark: Left tap tested</button>
+  <button id="markRight">Mark: Right tap tested</button>
+  <button id="markFront">Mark: Front tap tested</button>
+ </div>
+ <div class="actions" style="margin-top:8px">
+  <button id="markUp">Mark: Up tap tested</button>
+  <button id="markDown">Mark: Down tap tested</button>
+  <button id="markLevel">Mark: Level tap tested</button>
+ </div>
+ <p class="note">These markers add notes to the report; they do not send motor commands. To capture actual SwitchBot-app packets, a system-level Bluetooth trace is required. Bluefy's page-level Web Bluetooth API cannot see another app's writes.</p>
+</section>
+
+<section class="card">
+ <h2>05 / Diagnostic log · BLE TX/RX</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
  <div class="actions" style="margin-top:15px">
   <button id="copy">Copy diagnostic report</button>
@@ -261,7 +277,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 </section>
 
 <section class="card">
- <h2>05 / Next steps</h2>
+ <h2>06 / Next steps</h2>
  <p>
  The SwitchBot service has been identified. This version displays
  live fan status, power and speed control, with advanced diagnostics:
@@ -279,7 +295,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · STANDING FAN CONTROLLER 10.0</footer>
+<footer>SWITCHBOT · FAN CONTROLLER 11.0 · BLE TRACE</footer>
 </main>
 
 <script>
@@ -439,6 +455,23 @@ function updatePowerButtons() {
   ["sendManual","setSpeed","powerAndSpeed"].forEach(id => $(id).disabled = !connected);
 }
 
+async function writeBLE(bytes, label = "BLE command") {
+  if (!writeCharacteristic || !server || !server.connected) {
+    throw new Error("No connected SwitchBot write characteristic.");
+  }
+  const data = new Uint8Array(bytes);
+  const hex = Array.from(data).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+  log("BLE TX → " + label + " (" + data.length + " bytes): " + hex);
+  if (writeCharacteristic.properties.write) {
+    await writeCharacteristic.writeValueWithResponse(data);
+  } else if (writeCharacteristic.properties.writeWithoutResponse) {
+    await writeCharacteristic.writeValueWithoutResponse(data);
+  } else {
+    throw new Error("Command characteristic does not support writing.");
+  }
+  log("BLE TX ✓ write completed: " + label);
+}
+
 async function sendPowerCommand(turnOn) {
   if (!server || !server.connected || !writeCharacteristic) {
     log("Power command blocked: no connected fan.");
@@ -458,13 +491,7 @@ async function sendPowerCommand(turnOn) {
     log("Sending documented " + label + " command: " +
       command.map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" "));
 
-    if (writeCharacteristic.properties.write) {
-      await writeCharacteristic.writeValueWithResponse(new Uint8Array(command));
-    } else if (writeCharacteristic.properties.writeWithoutResponse) {
-      await writeCharacteristic.writeValueWithoutResponse(new Uint8Array(command));
-    } else {
-      throw new Error("Command characteristic does not support writing.");
-    }
+    await writeBLE(command, label);
 
     log(label + " command write completed.");
     await new Promise(resolve => setTimeout(resolve, 700));
@@ -588,13 +615,7 @@ async function sendConsoleBytes(bytes, description, readOnly) {
   $("consoleResult").textContent = "Sending: " + description + "\n" + hex;
   log("CONSOLE → " + description + " [" + hex + "]");
 
-  if (writeCharacteristic.properties.write) {
-    await writeCharacteristic.writeValueWithResponse(new Uint8Array(bytes));
-  } else if (writeCharacteristic.properties.writeWithoutResponse) {
-    await writeCharacteristic.writeValueWithoutResponse(new Uint8Array(bytes));
-  } else {
-    throw new Error("The command characteristic does not support writing.");
-  }
+  await writeBLE(bytes, description);
 
   log("CONSOLE write completed for: " + description);
   $("consoleResult").textContent = "Write completed: " + description +
@@ -728,7 +749,7 @@ async function sendReadOnlyRequest(bytes, label) {
   try {
     log("Sending " + label + ": " +
       Array.from(bytes).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" "));
-    await writeCharacteristic.writeValueWithResponse(new Uint8Array(bytes));
+    await writeBLE(bytes, label);
     log(label + " sent; waiting for response...");
     const response = await responsePromise;
     if (response === null) {
@@ -985,6 +1006,18 @@ async function discoverServices() {
   }
 }
 
+const positioningMarkers = [
+  ["markLeft", "USER TEST NOTE: SwitchBot app LEFT tap tested"],
+  ["markRight", "USER TEST NOTE: SwitchBot app RIGHT tap tested"],
+  ["markFront", "USER TEST NOTE: SwitchBot app FRONT tap tested"],
+  ["markUp", "USER TEST NOTE: SwitchBot app UP tap tested"],
+  ["markDown", "USER TEST NOTE: SwitchBot app DOWN tap tested"],
+  ["markLevel", "USER TEST NOTE: SwitchBot app LEVEL tap tested"]
+];
+positioningMarkers.forEach(([id, message]) => {
+  $(id).addEventListener("click", () => log(message + " (marker only; no BLE packet sent)"));
+});
+
 $("connect").addEventListener("click",connect);
 $("powerOn").addEventListener("click", () => sendPowerCommand(true));
 $("powerOff").addEventListener("click", () => sendPowerCommand(false));
@@ -1027,7 +1060,8 @@ $("copy").addEventListener("click",async()=>{
   }
 });
 
-log("Explorer initialised.");
+log("BLE trace explorer 11.0 initialised.");
+log("Trace scope: writes and notifications visible to this page only; other apps cannot be intercepted.");
 log("Browser: " + navigator.userAgent);
 log("Secure context: " + window.isSecureContext);
 log("Web Bluetooth: " + !!navigator.bluetooth);
