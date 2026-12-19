@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Standing Fan Controller 9.0</title>
+<title>SwitchBot Standing Fan Controller 10.0</title>
 <style>
 :root {
   color-scheme:dark;
@@ -77,6 +77,10 @@ input, select{
   background:#121a15;color:var(--white);font:13px monospace;margin:7px 0 12px
 }
 .field-label{font-size:11px;color:var(--muted);display:block;margin-top:10px}
+.control-group{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.control-heading{font-size:12px;font-weight:700;color:var(--white);margin-bottom:8px}
+.control-readout{font-size:20px;font-weight:700;color:var(--green);margin:6px 0}
+.control-select{font-family:system-ui,-apple-system,sans-serif}
 .controller-state{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   padding:12px 14px;background:#121a15;border:1px solid var(--line);
@@ -104,7 +108,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="logo">✳</div>
  <div>
   <h1>SwitchBot Fan Controller</h1>
-  <p>Standing Circulator Fan · live control panel</p>
+  <p>Standing Circulator Fan · light, sweep and tilt controls</p>
  </div>
 </header>
 
@@ -186,6 +190,33 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
    <button id="speedFromFan" disabled>Use fan's current speed</button>
   </div>
  </div>
+ <div class="control-group">
+  <div class="control-heading">NIGHT LIGHT</div>
+  <p class="note">Choose Off, Bright or Soft. The light setting is not included in the connected status packet, so the app reports command transmission rather than a live light-state readback.</p>
+  <div class="actions controller-actions">
+   <button id="lightOff" disabled>Light Off</button>
+   <button id="lightBright" disabled>Bright</button>
+   <button id="lightSoft" disabled>Soft</button>
+  </div>
+  <div class="note" id="lightResult">Not connected</div>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">HORIZONTAL SWEEP ANGLE</div>
+  <div class="control-readout"><span id="horizontalAngleValue">--</span><span style="font-size:13px">°</span></div>
+  <select id="horizontalAngle" class="control-select" disabled>
+   <option value="30">30°</option><option value="60" selected>60°</option><option value="90">90°</option>
+  </select>
+  <button id="applyHorizontalAngle" disabled>Apply horizontal angle</button>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">VERTICAL INCLINATION / SWEEP ANGLE</div>
+  <div class="control-readout"><span id="verticalAngleValue">--</span><span style="font-size:13px">°</span></div>
+  <select id="verticalAngle" class="control-select" disabled>
+   <option value="30">30°</option><option value="60" selected>60°</option><option value="90">90°</option>
+  </select>
+  <button id="applyVerticalAngle" disabled>Apply vertical inclination</button>
+  <p class="note">The fan encodes vertical 90° as 0x5F (95). The app handles this special value automatically. Some firmware versions may acknowledge angle commands without physically applying them; please verify movement after testing.</p>
+ </div>
  <p class="note" id="controlNote">Connect to a fan to enable controls. Changes are sent only when you press the corresponding button.</p>
 </section>
 
@@ -248,7 +279,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · STANDING FAN CONTROLLER 9.0</footer>
+<footer>SWITCHBOT · STANDING FAN CONTROLLER 10.0</footer>
 </main>
 
 <script>
@@ -360,6 +391,11 @@ function renderFanStatus() {
   $("speedSliderValue").textContent = speed;
   $("speedSlider").value = Math.max(1, Math.min(100, speed));
   $("speedValue").value = Math.max(1, Math.min(100, speed));
+  const verticalAngleDisplay = vAngleRaw === 95 ? 90 : vAngleRaw;
+  $("horizontalAngleValue").textContent = hAngle;
+  $("verticalAngleValue").textContent = verticalAngleDisplay;
+  if ([30,60,90].includes(hAngle)) $("horizontalAngle").value = String(hAngle);
+  if ([30,60,90].includes(verticalAngleDisplay)) $("verticalAngle").value = String(verticalAngleDisplay);
   $("fanMode").textContent = modes[modeCode] || ("Unknown (" + modeCode + ")");
   $("fanBattery").textContent = battery + "%" + (charging ? " · Charging" : "");
   $("fanHorizontal").textContent = yesNo(horizontal);
@@ -397,6 +433,8 @@ function updatePowerButtons() {
   $("speedSlider").disabled = !connected;
   $("applySpeed").disabled = !connected;
   $("speedFromFan").disabled = !connected || !extendedInfoResponse;
+  ["lightOff","lightBright","lightSoft","horizontalAngle","verticalAngle",
+   "applyHorizontalAngle","applyVerticalAngle"].forEach(id => $(id).disabled = !connected);
   ["readExtended","readBasic"].forEach(id => $(id).disabled = !connected);
   ["sendManual","setSpeed","powerAndSpeed"].forEach(id => $(id).disabled = !connected);
 }
@@ -481,6 +519,36 @@ function commandAllowed(bytes) {
     if (speed >= 1 && speed <= 100) {
       return {allowed:true, readOnly:false, description:"Set fan speed to " + speed + "%"};
     }
+  }
+
+  // Standing Fan night light: OFF=00, bright=01, soft=02.
+  const lights = {
+    "570f41050200ffff":"Night light OFF",
+    "570f41050201ffff":"Night light BRIGHT",
+    "570f41050202ffff":"Night light SOFT"
+  };
+  if (lights[hex]) {
+    return {allowed:true, readOnly:false, description:lights[hex]};
+  }
+
+  // Standing Fan horizontal sweep angle: 30 / 60 / 90 degrees.
+  const horizontalAngles = {
+    "570f4102021effffff":"Set horizontal sweep angle to 30 degrees",
+    "570f4102023cffffff":"Set horizontal sweep angle to 60 degrees",
+    "570f4102025affffff":"Set horizontal sweep angle to 90 degrees"
+  };
+  if (horizontalAngles[hex]) {
+    return {allowed:true, readOnly:false, description:horizontalAngles[hex]};
+  }
+
+  // Vertical angle uses 0x5F for 90 degrees (not 0x5A).
+  const verticalAngles = {
+    "570f410202ffffff1eff":"Set vertical inclination to 30 degrees",
+    "570f410202ffffff3cff":"Set vertical inclination to 60 degrees",
+    "570f410202ffffff5fff":"Set vertical inclination to 90 degrees"
+  };
+  if (verticalAngles[hex]) {
+    return {allowed:true, readOnly:false, description:verticalAngles[hex]};
   }
 
   // Documented standing-fan modes: normal, natural, sleep, baby, custom natural.
@@ -578,6 +646,43 @@ async function powerOnThenSetTwenty() {
   } catch (error) {
     $("consoleResult").textContent = "Sequence stopped: " + error.message;
     log("CONSOLE SEQUENCE ERROR: " + error.message);
+  }
+}
+
+async function setNightLight(level, label) {
+  const state = level; // 0=off, 1=bright, 2=soft
+  const bytes = [0x57,0x0F,0x41,0x05,0x02,state,0xFF,0xFF];
+  try {
+    await sendConsoleBytes(bytes, "Night light " + label, false);
+    $("lightResult").textContent = "Command sent: " + label +
+      ". Check the fan light to confirm.";
+  } catch (error) {
+    $("lightResult").textContent = "Light command failed: " + error.message;
+    log("LIGHT CONTROL ERROR: " + error.message);
+  }
+}
+
+function angleByte(axis, degrees) {
+  if (axis === "horizontal") return [0x57,0x0F,0x41,0x02,0x02,degrees,0xFF,0xFF,0xFF];
+  const verticalValue = degrees === 90 ? 0x5F : degrees;
+  return [0x57,0x0F,0x41,0x02,0x02,0xFF,0xFF,verticalValue,0xFF];
+}
+
+async function applyAngle(axis) {
+  const id = axis === "horizontal" ? "horizontalAngle" : "verticalAngle";
+  const degrees = Number($(id).value);
+  if (![30,60,90].includes(degrees)) {
+    log("Invalid " + axis + " angle selection.");
+    return;
+  }
+  const description = axis === "horizontal"
+    ? "Set horizontal sweep angle to " + degrees + " degrees"
+    : "Set vertical inclination to " + degrees + " degrees";
+  try {
+    await sendConsoleBytes(angleByte(axis, degrees), description, false);
+  } catch (error) {
+    log("ANGLE CONTROL ERROR: " + error.message);
+    $("controlNote").textContent = "Angle command failed: " + error.message;
   }
 }
 
@@ -703,9 +808,10 @@ async function connect() {
     setStatus("Waiting for device selection...");
     log("Starting Bluetooth device selection.");
 
+    log("Bluetooth chooser filter: device name starts with WoFan.");
     device = await navigator.bluetooth.requestDevice({
-      acceptAllDevices:true,
-      optionalServices:STANDARD_SERVICES
+      filters: [{ namePrefix: "WoFan" }],
+      optionalServices: STANDARD_SERVICES
     });
 
     log("Selected: " + (device.name || "Unnamed device"));
@@ -887,6 +993,11 @@ $("speedSlider").addEventListener("input", () => {
 });
 $("applySpeed").addEventListener("click", applySliderSpeed);
 $("speedFromFan").addEventListener("click", useCurrentFanSpeed);
+$("lightOff").addEventListener("click", () => setNightLight(0, "OFF"));
+$("lightBright").addEventListener("click", () => setNightLight(1, "BRIGHT"));
+$("lightSoft").addEventListener("click", () => setNightLight(2, "SOFT"));
+$("applyHorizontalAngle").addEventListener("click", () => applyAngle("horizontal"));
+$("applyVerticalAngle").addEventListener("click", () => applyAngle("vertical"));
 $("readExtended").addEventListener("click", () =>
   sendReadOnlyRequest([0x57,0x0F,0x42,0x81,0x02], "Manual extended status request"));
 $("readBasic").addEventListener("click", () =>
