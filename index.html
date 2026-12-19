@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Fan Controller 12.0 · Adaptive Position Test</title>
+<title>SwitchBot Fan Controller 13.0 · Acknowledgement Lab</title>
 <style>
 :root {
   color-scheme:dark;
@@ -108,7 +108,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="logo">✳</div>
  <div>
   <h1>SwitchBot Fan Controller</h1>
-  <p>WoFan2 · controls with Bluetooth TX/RX trace</p>
+  <p>WoFan2 · known-good response comparison and positioning research</p>
  </div>
 </header>
 
@@ -166,6 +166,30 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="result"><small>Sound</small><div class="device" id="fanSound">--</div></div>
  <div class="result"><small>Auto recenter</small><div class="device" id="fanAutoRecenter">--</div></div>
  <p class="note">Status updates are read from the fan, including immediate 19-byte change notifications.</p>
+</section>
+
+
+<section class="card" id="ackLab">
+ <h2>09 / Known-good acknowledgement reference</h2>
+ <p class="note">Use these verified, non-positioning commands as controls. The lab records short notifications (6 bytes or fewer) separately from full status packets and associates them with the most recent write. A short notification is not automatically labelled success or failure.</p>
+ <div class="actions controller-actions">
+  <button id="refSpeed33" disabled>Reference: speed 33%</button>
+  <button id="refSpeed2" disabled>Reference: speed 2%</button>
+ </div>
+ <div class="actions controller-actions" style="margin-top:8px">
+  <button id="refLightBright" disabled>Reference: light bright</button>
+  <button id="refLightOff" disabled>Reference: light off</button>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">LATEST SHORT NOTIFICATION</div>
+  <div class="control-readout" id="shortAckValue" style="font:14px monospace;overflow-wrap:anywhere">None captured</div>
+  <div class="note" id="shortAckContext">Short notifications will be displayed here.</div>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">LAST WRITE / RESPONSE CORRELATION</div>
+  <div class="console-output" id="ackCorrelation">No command correlation yet.</div>
+ </div>
+ <p class="note">Known-good reference writes: speed 33% = 57 0F 41 03 02 21; speed 2% = 57 0F 41 03 02 02; light bright = 57 0F 41 05 02 01 FF FF; light off = 57 0F 41 05 02 00 FF FF.</p>
 </section>
 
 <section class="card" id="fanControlCard">
@@ -375,10 +399,56 @@ function bytesToHex(dataView) {
   )).map(byte => byte.toString(16).padStart(2, "0").toUpperCase()).join(" ");
 }
 
+
+let lastWriteRecord = null;
+let shortNotificationHistory = [];
+
+function recordWriteForAck(bytes, label) {
+  lastWriteRecord = {
+    label,
+    hex: Array.from(bytes).map(b => b.toString(16).padStart(2,"0").toUpperCase()).join(" "),
+    at: Date.now(),
+    notifications: []
+  };
+  const el = document.getElementById("ackCorrelation");
+  if (el) el.textContent = "TX " + lastWriteRecord.hex + "\n" + label + "\nWaiting for notification...";
+}
+
+function recordNotificationForAck(hex, length) {
+  if (length <= 6) {
+    const item = {hex, length, at: Date.now()};
+    shortNotificationHistory.push(item);
+    if (shortNotificationHistory.length > 30) shortNotificationHistory.shift();
+    const value = document.getElementById("shortAckValue");
+    const context = document.getElementById("shortAckContext");
+    if (value) value.textContent = hex;
+    if (context) {
+      const delta = lastWriteRecord ? (item.at - lastWriteRecord.at) : null;
+      context.textContent = lastWriteRecord
+        ? "Received " + length + " bytes, " + delta + " ms after: " + lastWriteRecord.label
+        : "Received " + length + " bytes; no recent write to correlate.";
+    }
+  }
+  if (lastWriteRecord) {
+    const delta = Date.now() - lastWriteRecord.at;
+    lastWriteRecord.notifications.push({hex, length, delta});
+    const el = document.getElementById("ackCorrelation");
+    if (el) {
+      const lines = [
+        "TX " + lastWriteRecord.hex,
+        lastWriteRecord.label,
+        ...lastWriteRecord.notifications.map(n => "RX +" + n.delta + " ms (" + n.length + " bytes): " + n.hex)
+      ];
+      el.textContent = lines.join("\n");
+    }
+  }
+}
+
 function handleNotification(event) {
   const value = event.target.value;
   const hex = bytesToHex(value);
   log("NOTIFICATION received (" + value.byteLength + " bytes): " + hex);
+  recordNotificationForAck(hex, value.byteLength);
   const packet = Array.from(new Uint8Array(
     value.buffer, value.byteOffset, value.byteLength
   ));
@@ -473,6 +543,10 @@ function renderFanStatus() {
 
 function updatePowerButtons() {
   const connected = !!(server && server.connected && writeCharacteristic);
+  ["refSpeed33","refSpeed2","refLightBright","refLightOff"].forEach(id => {
+    const button = document.getElementById(id);
+    if (button) button.disabled = !connected;
+  });
   $("powerOn").disabled = !connected || fanIsOn === true;
   $("powerOff").disabled = !connected || fanIsOn === false;
   $("controlNote").textContent = !connected
@@ -1096,7 +1170,7 @@ $("copy").addEventListener("click",async()=>{
   }
 });
 
-log("BLE trace explorer 11.0 initialised.");
+log("BLE acknowledgement lab 13.0 initialised.");
 log("Trace scope: writes and notifications visible to this page only; other apps cannot be intercepted.");
 log("Browser: " + navigator.userAgent);
 log("Secure context: " + window.isSecureContext);
@@ -1113,6 +1187,25 @@ const POSITION_CANDIDATES = [
   [0x57,0x0F,0x41,0x02,0x03,0x01,0xFF],
   [0x57,0x0F,0x41,0x02,0x03,0x02,0xFF]
 ];
+
+function bindReferenceCommand(id, bytes, label) {
+  const button = document.getElementById(id);
+  if (!button) return;
+  button.addEventListener("click", async () => {
+    if (!server || !server.connected || !writeCharacteristic) return;
+    try {
+      await writeBLE(bytes, label);
+      log("REFERENCE TEST: sent " + label + "; inspect the short notification and status response.");
+    } catch (e) {
+      log("REFERENCE TEST failed: " + (e.message || e));
+    }
+  });
+}
+bindReferenceCommand("refSpeed33", [0x57,0x0F,0x41,0x03,0x02,0x21], "Known-good speed 33%");
+bindReferenceCommand("refSpeed2", [0x57,0x0F,0x41,0x03,0x02,0x02], "Known-good speed 2%");
+bindReferenceCommand("refLightBright", [0x57,0x0F,0x41,0x05,0x02,0x01,0xFF,0xFF], "Known-good light bright");
+bindReferenceCommand("refLightOff", [0x57,0x0F,0x41,0x05,0x02,0x00,0xFF,0xFF], "Known-good light off");
+
 let candidateQueue = POSITION_CANDIDATES.map((bytes, index) => ({bytes, index}));
 let candidateTimer = null;
 let candidateRunning = false;
@@ -1124,6 +1217,10 @@ function candidateHex(bytes) {
 }
 function updateCandidateControls() {
   const connected = !!(server && server.connected && writeCharacteristic);
+  ["refSpeed33","refSpeed2","refLightBright","refLightOff"].forEach(id => {
+    const button = document.getElementById(id);
+    if (button) button.disabled = !connected;
+  });
   $("startCandidateScan").disabled = !connected || candidateRunning || candidateQueue.length === 0;
   $("stopCandidateScan").disabled = !candidateRunning;
 }
@@ -1169,7 +1266,7 @@ $("startCandidateScan").addEventListener("click", () => {
   candidateQueue = POSITION_CANDIDATES.map((bytes,index)=>({bytes,index}));
   candidateResults = [];
   candidateRunning = true;
-  log("POSITION SCAN: started bounded 8-packet hypothesis test.");
+  log("POSITION SCAN: started bounded 8-packet hypothesis test (legacy candidate set).");
   updateCandidateControls();
   sendNextCandidate();
 });
