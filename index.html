@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Fan Controller 11.0 · BLE Trace</title>
+<title>SwitchBot Fan Controller 12.0 · Adaptive Position Test</title>
 <style>
 :root {
   color-scheme:dark;
@@ -267,6 +267,40 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <p class="note">These markers add notes to the report; they do not send motor commands. To capture actual SwitchBot-app packets, a system-level Bluetooth trace is required. Bluefy's page-level Web Bluetooth API cannot see another app's writes.</p>
 </section>
 
+
+<section class="card" id="adaptivePositionTest">
+ <h2>09 / Experimental positioning command search</h2>
+ <p><strong>Experimental only:</strong> these packets are hypotheses, not documented SwitchBot commands. This test sends at most eight short writes using the existing Circulator Fan command prefix. It does not scan arbitrary bytes or change power/speed/light settings.</p>
+ <p class="note">Put the fan on a stable, clear surface. Turn both oscillation axes OFF. Keep the head clear of people and objects. Watch the fan continuously. Stop immediately if movement is unexpected. Each candidate is separated by 3 seconds; use Stop at any time.</p>
+ <div class="result"><small>Candidate currently being tested</small><div class="device" id="candidateNow">None</div><div class="uuid" id="candidateBytes">--</div></div>
+ <div class="actions">
+  <button class="primary" id="startCandidateScan" disabled>Start bounded test (8 candidates)</button>
+  <button id="stopCandidateScan" disabled>STOP</button>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">What happened during the last candidate?</div>
+  <p class="note">Choose the observed result. This labels the candidate and changes the order of the remaining tests; it does not claim that the command is confirmed.</p>
+  <div class="actions">
+   <button data-observation="left">Moved left</button>
+   <button data-observation="right">Moved right</button>
+  </div>
+  <div class="actions" style="margin-top:7px">
+   <button data-observation="up">Moved up</button>
+   <button data-observation="down">Moved down</button>
+  </div>
+  <div class="actions" style="margin-top:7px">
+   <button data-observation="home">Homing / centring</button>
+   <button data-observation="none">No movement</button>
+  </div>
+  <div class="note" id="candidateFeedback">Connect WoFan2 to enable the test.</div>
+ </div>
+ <div class="actions" style="margin-top:12px">
+  <button id="copyCandidateResults">Copy candidate results</button>
+  <button id="resetCandidateScan">Reset test</button>
+ </div>
+ <p class="note">The scan is intentionally limited to one speculative subcommand family. If all eight candidates do nothing, that does not prove positioning is unsupported; it means this hypothesis was unsuccessful.</p>
+</section>
+
 <section class="card">
  <h2>05 / Diagnostic log · BLE TX/RX</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
@@ -295,7 +329,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · FAN CONTROLLER 11.0 · BLE TRACE</footer>
+<footer>SWITCHBOT · FAN CONTROLLER 12.0 · ADAPTIVE POSITION TEST</footer>
 </main>
 
 <script>
@@ -328,6 +362,7 @@ function log(message) {
 }
 
 function setStatus(text,connected=false) {
+  if (typeof updateCandidateControls === "function") updateCandidateControls();
   $("status").textContent=text;
   $("dot").classList.toggle("on",connected);
 }
@@ -777,6 +812,7 @@ function properties(c) {
 }
 
 function handleDisconnect() {
+  if (typeof stopCandidateScan === "function" && candidateRunning) stopCandidateScan("Bluetooth disconnected; scan stopped.");
   server=null;
   writeCharacteristic=null;
   notifyCharacteristic=null;
@@ -1065,6 +1101,106 @@ log("Trace scope: writes and notifications visible to this page only; other apps
 log("Browser: " + navigator.userAgent);
 log("Secure context: " + window.isSecureContext);
 log("Web Bluetooth: " + !!navigator.bluetooth);
+
+// Bounded, user-observed exploratory scan. These are hypotheses only.
+const POSITION_CANDIDATES = [
+  [0x57,0x0F,0x41,0x02,0x03,0x01,0x01],
+  [0x57,0x0F,0x41,0x02,0x03,0x01,0x02],
+  [0x57,0x0F,0x41,0x02,0x03,0x02,0x01],
+  [0x57,0x0F,0x41,0x02,0x03,0x02,0x02],
+  [0x57,0x0F,0x41,0x02,0x03,0xFF,0x01],
+  [0x57,0x0F,0x41,0x02,0x03,0xFF,0x02],
+  [0x57,0x0F,0x41,0x02,0x03,0x01,0xFF],
+  [0x57,0x0F,0x41,0x02,0x03,0x02,0xFF]
+];
+let candidateQueue = POSITION_CANDIDATES.map((bytes, index) => ({bytes, index}));
+let candidateTimer = null;
+let candidateRunning = false;
+let candidateIndex = -1;
+let candidateResults = [];
+
+function candidateHex(bytes) {
+  return bytes.map(b => b.toString(16).padStart(2,"0").toUpperCase()).join(" ");
+}
+function updateCandidateControls() {
+  const connected = !!(server && server.connected && writeCharacteristic);
+  $("startCandidateScan").disabled = !connected || candidateRunning || candidateQueue.length === 0;
+  $("stopCandidateScan").disabled = !candidateRunning;
+}
+function stopCandidateScan(reason="Stopped by user.") {
+  if (candidateTimer) clearTimeout(candidateTimer);
+  candidateTimer = null;
+  candidateRunning = false;
+  log("POSITION SCAN: " + reason);
+  $("candidateFeedback").textContent = reason;
+  updateCandidateControls();
+}
+async function sendNextCandidate() {
+  if (!candidateRunning) return;
+  if (!server || !server.connected || !writeCharacteristic) {
+    stopCandidateScan("Connection lost; scan stopped.");
+    return;
+  }
+  const item = candidateQueue.shift();
+  if (!item) {
+    stopCandidateScan("All eight candidates tested. No further packets will be sent.");
+    $("candidateNow").textContent = "Scan complete";
+    $("candidateBytes").textContent = "--";
+    return;
+  }
+  candidateIndex = item.index;
+  $("candidateNow").textContent = "Candidate " + (item.index + 1) + " of 8";
+  $("candidateBytes").textContent = candidateHex(item.bytes);
+  $("candidateFeedback").textContent = "Observe the fan now. Record the result before the next candidate.";
+  log("POSITION SCAN: testing speculative candidate " + (item.index + 1) + "/8: " + candidateHex(item.bytes));
+  try {
+    await writeBLE(item.bytes, "EXPERIMENTAL positioning hypothesis " + (item.index + 1) + "/8");
+    candidateResults.push({index:item.index+1, bytes:candidateHex(item.bytes), observation:"not classified"});
+  } catch (e) {
+    stopCandidateScan("Write failed: " + (e.message || e));
+    return;
+  }
+  if (!candidateRunning) return;
+  candidateTimer = setTimeout(sendNextCandidate, 3000);
+}
+$("startCandidateScan").addEventListener("click", () => {
+  if (!server || !server.connected || !writeCharacteristic) return;
+  if (!confirm("Send up to 8 speculative motor-control packets to WoFan2, 3 seconds apart? Keep the fan clear and watch it continuously. Stop immediately if movement is unexpected.")) return;
+  candidateQueue = POSITION_CANDIDATES.map((bytes,index)=>({bytes,index}));
+  candidateResults = [];
+  candidateRunning = true;
+  log("POSITION SCAN: started bounded 8-packet hypothesis test.");
+  updateCandidateControls();
+  sendNextCandidate();
+});
+$("stopCandidateScan").addEventListener("click", () => stopCandidateScan("Stopped by user."));
+document.querySelectorAll("[data-observation]").forEach(button => {
+  button.addEventListener("click", () => {
+    if (candidateIndex < 0) return;
+    const observation = button.dataset.observation;
+    const row = candidateResults.find(x => x.index === candidateIndex + 1);
+    if (row) row.observation = observation;
+    log("POSITION SCAN: candidate " + (candidateIndex+1) + " classified by user as: " + observation);
+    $("candidateFeedback").textContent = "Candidate " + (candidateIndex+1) + " recorded: " + observation + ".";
+    // If any motion is observed, stop rather than risk continuing blindly.
+    if (observation !== "none") stopCandidateScan("Movement observed; scan stopped for safety. Candidate " + (candidateIndex+1) + " is a lead, not yet verified.");
+  });
+});
+$("copyCandidateResults").addEventListener("click", async () => {
+  const text = candidateResults.map(r => `${r.index}. ${r.bytes} — ${r.observation}`).join("\n") || "No candidates tested.";
+  try { await navigator.clipboard.writeText(text); $("candidateFeedback").textContent = "Candidate results copied."; }
+  catch(e) { $("candidateFeedback").textContent = text; }
+});
+$("resetCandidateScan").addEventListener("click", () => {
+  stopCandidateScan("Test reset.");
+  candidateQueue = POSITION_CANDIDATES.map((bytes,index)=>({bytes,index}));
+  candidateResults = [];
+  candidateIndex = -1;
+  $("candidateNow").textContent = "None";
+  $("candidateBytes").textContent = "--";
+  updateCandidateControls();
+});
+
 </script>
 </body>
 </html>
