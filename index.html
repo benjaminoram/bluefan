@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Fan Controller 15.0 · WoFan2 Integer Probe Lab</title>
+<title>SwitchBot Fan Controller · Version 17</title>
 <style>
 :root {
   color-scheme:dark;
@@ -100,6 +100,11 @@ details.card[open] summary{margin-bottom:15px}
 }
 .hidden{display:none}
 footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
+
+.app-index-list{margin:0;padding-left:22px;display:grid;grid-template-columns:1fr 1fr;gap:8px 18px}
+.app-index-list a{color:var(--green);font-size:12px;text-decoration:none}
+.app-index-list a:hover{text-decoration:underline}
+@media(max-width:520px){.app-index-list{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -107,12 +112,52 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 <header>
  <div class="logo">✳</div>
  <div>
-  <h1>SwitchBot Fan Controller · Stage 14</h1>
-  <p>WoFan2 / WoFan3 · controlled tests of Fan Pro-derived angle-command hypotheses</p>
+  <h1>SwitchBot Fan Controller · Version 17</h1>
+  <p>WoFan2 / WoFan3 · protocol investigation and controlled command tests</p>
  </div>
 </header>
 
-<section class="card">
+<nav class="card" id="appIndex" aria-label="App index">
+ <h2>APP INDEX · VERSION 17</h2>
+ <p>Jump to any controller section. The newest investigation is listed first and placed directly below this index.</p>
+ <ol class="app-index-list">
+  <li><a href="#wofan3NativeActionTests">Latest: WoFan3 native action tests</a></li>
+  <li><a href="#wofan2IntegerTests">WoFan2 integer-command probes</a></li>
+  <li><a href="#bluetoothConnection">Bluetooth connection</a></li>
+  <li><a href="#deviceCard">Connected device</a></li>
+  <li><a href="#gattServices">GATT services</a></li>
+  <li><a href="#fanStatusCard">Live fan status</a></li>
+  <li><a href="#fanControlCard">Fan controller</a></li>
+  <li><a href="#commandConsole">Bluetooth command console</a></li>
+  <li><a href="#positioningInvestigation">Positioning investigation</a></li>
+  <li><a href="#adaptivePositionTest">Adaptive positioning tests</a></li>
+  <li><a href="#fan2HypothesisLab">Fan Pro-derived command tests</a></li>
+  <li><a href="#ackLab">Acknowledgement reference</a></li>
+  <li><a href="#diagnosticLog">Diagnostic log</a></li>
+  <li><a href="#nextSteps">Next steps</a></li>
+ </ol>
+</nav>
+
+<section class="card" id="wofan3NativeActionTests">
+ <h2>04B / WoFan3 native action-builder probes</h2>
+ <p><strong>Source-derived command shapes; action meanings unconfirmed.</strong> Decompiled native action <code>x56</code> builds <code>57 0F 41 03 01</code> followed by an integer-dependent suffix. For values 3 and 4 it emits a single final byte; for other values it emits the integer byte followed by <code>FF</code>.</p>
+ <p>These are not confirmed directional commands. Test one at a time with oscillation off and the fan head clear. A notification or completed GATT write does not prove movement or command acceptance.</p>
+ <div class="actions">
+  <button class="wofan3-native-probe" data-value="03" disabled>Native case: value 3</button>
+  <button class="wofan3-native-probe" data-value="04" disabled>Native case: value 4</button>
+ </div>
+ <div class="control-group" style="margin-top:12px">
+  <label class="field-label" for="wofan3NativeValue">Other native integer argument (hex byte)</label>
+  <input id="wofan3NativeValue" type="text" inputmode="text" maxlength="2" value="01" spellcheck="false" autocapitalize="off">
+  <button id="sendWofan3NativeOther" disabled>Send parameterised native form</button>
+ </div>
+ <div class="console-output" id="wofan3NativePreview">Case 3: 57 0F 41 03 01 03
+Case 4: 57 0F 41 03 01 04</div>
+ <div class="note" id="wofan3NativeFeedback">No native action-builder probe sent.</div>
+</section>
+
+
+<section class="card" id="bluetoothConnection">
  <h2>01 / Bluetooth connection</h2>
  <p>
  Connect directly to WoFan2 or WoFan3 using Bluefy.
@@ -136,7 +181,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <p id="deviceInfo"></p>
 </section>
 
-<section class="card">
+<section class="card" id="gattServices">
  <h2>03 / GATT services</h2>
  <p>
  Services and characteristics exposed to this web page
@@ -275,7 +320,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="console-output" id="consoleResult">Waiting for a fan connection.</div>
 </details>
 
-<section class="card">
+<section class="card" id="positioningInvestigation">
  <h2>04 / Positioning investigation</h2>
  <p>Bluetooth trace records every command this page sends to the fan and every notification the fan returns. It cannot intercept commands sent by the separate SwitchBot app. No undocumented positioning commands are sent by this build.</p>
  <div class="actions">
@@ -389,7 +434,8 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="note" id="wofan2ProbeFeedback">No WoFan2 integer probe sent.</div>
 </section>
 
-<section class="card">
+
+<section class="card" id="diagnosticLog">
  <h2>05 / Diagnostic log · BLE TX/RX</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
  <div class="actions" style="margin-top:15px">
@@ -398,7 +444,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<section class="card">
+<section class="card" id="nextSteps">
  <h2>06 / Next steps</h2>
  <p>
  The SwitchBot service has been identified. This version displays
@@ -417,7 +463,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · FAN CONTROLLER 15.0 · WOFAN2 INTEGER PROBE LAB</footer>
+<footer>SWITCHBOT · FAN CONTROLLER · VERSION 17</footer>
 </main>
 
 <script>
@@ -1395,6 +1441,8 @@ function updateHypothesisControls() {
   const connected = !!(server && server.connected && writeCharacteristic);
   ["send0204","send0205","sendCustomHex"].forEach(id => { if ($(id)) $(id).disabled = !connected; });
   document.querySelectorAll(".wofan2-int-probe").forEach(btn => { btn.disabled = !connected; });
+  document.querySelectorAll(".wofan3-native-probe").forEach(btn => { btn.disabled = !connected; });
+  if ($("sendWofan3NativeOther")) $("sendWofan3NativeOther").disabled = !connected;
 }
 async function sendHypothesis(bytes, label) {
   if (!server || !server.connected || !writeCharacteristic) {
@@ -1463,6 +1511,53 @@ document.querySelectorAll(".wofan2-int-probe").forEach(btn => {
       updateHypothesisControls();
     }
   });
+});
+
+function wofan3NativeCommand(value) {
+  if (value === 3 || value === 4) return [0x57,0x0F,0x41,0x03,0x01,value];
+  return [0x57,0x0F,0x41,0x03,0x01,value,0xFF];
+}
+async function sendWofan3NativeProbe(value, label) {
+  const bytes = wofan3NativeCommand(value);
+  const hex = candidateHex(bytes);
+  $("wofan3NativePreview").textContent = label + "\n" + hex;
+  if (!confirm(
+    "Send source-derived but semantically unverified command to " +
+    (device && device.name ? device.name : "the connected fan") + "?\n\n" +
+    hex + "\n\nThe native action's purpose is not yet mapped to a fan movement. " +
+    "Continue only with the fan stationary and clear."
+  )) return;
+  try {
+    await writeBLE(bytes, "UNVERIFIED WoFan3 native x56 action probe: " + label);
+    $("wofan3NativeFeedback").textContent =
+      "GATT write completed: " + hex +
+      ". Observe movement and notifications; acceptance is not confirmed.";
+    hypothesisObservations.push({
+      time:new Date().toLocaleTimeString(), command:hex,
+      label:"WoFan3 native x56 " + label, result:"awaiting observation"
+    });
+    renderHypothesisObservations();
+  } catch(e) {
+    $("wofan3NativeFeedback").textContent = "Write failed: " + (e.message || e);
+  }
+}
+document.querySelectorAll(".wofan3-native-probe").forEach(btn => {
+  btn.addEventListener("click", () => sendWofan3NativeProbe(
+    parseInt(btn.dataset.value,16), "integer " + btn.dataset.value
+  ));
+});
+$("sendWofan3NativeOther").addEventListener("click", () => {
+  const raw = $("wofan3NativeValue").value.trim();
+  if (!/^[0-9a-fA-F]{2}$/.test(raw)) {
+    $("wofan3NativeFeedback").textContent = "Enter exactly one hex byte (00–FF).";
+    return;
+  }
+  const value = parseInt(raw,16);
+  if (value === 3 || value === 4) {
+    $("wofan3NativeFeedback").textContent = "Use the dedicated native case button for value 03 or 04.";
+    return;
+  }
+  sendWofan3NativeProbe(value, "parameterised integer " + raw.toUpperCase());
 });
 function renderHypothesisObservations() {
   $("hypothesisObservations").textContent = hypothesisObservations.length
