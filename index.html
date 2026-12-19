@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Fan Controller 14.0 · Fan2 Position Protocol Lab</title>
+<title>SwitchBot Fan Controller 15.0 · WoFan2 Integer Probe Lab</title>
 <style>
 :root {
   color-scheme:dark;
@@ -374,6 +374,21 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
   </div>
  </div>
 </section>
+
+<section class="card" id="wofan2IntegerTests">
+ <h2>04A / WoFan2 native integer-command probes</h2>
+ <p><strong>Experimental — not confirmed positioning commands.</strong> These candidates use the byte layout observed in the WoFan2 native q56 handler: <code>57 0F 41 04 01</code> followed by a four-byte big-endian integer. The integer meaning, units, sign convention and whether this command controls head position are unknown.</p>
+ <p>Test only with the fan stationary, oscillation off, and the head clear of people or objects. Send one value at a time. A successful BLE write does not prove the fan accepted it. Stop if movement is unexpected.</p>
+ <div class="actions">
+  <button class="wofan2-int-probe" data-value="00000001" disabled>Probe integer 1</button>
+  <button class="wofan2-int-probe" data-value="0000005A" disabled>Probe integer 90</button>
+  <button class="wofan2-int-probe" data-value="000000B4" disabled>Probe integer 180</button>
+  <button class="wofan2-int-probe" data-value="FFFFFFFF" disabled>Probe integer −1 (signed)</button>
+ </div>
+ <div class="console-output" id="wofan2ProbePreview">Select a probe after connecting to the fan.</div>
+ <div class="note" id="wofan2ProbeFeedback">No WoFan2 integer probe sent.</div>
+</section>
+
 <section class="card">
  <h2>05 / Diagnostic log · BLE TX/RX</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
@@ -402,7 +417,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  </div>
 </section>
 
-<footer>SWITCHBOT · FAN CONTROLLER 12.0 · ADAPTIVE POSITION TEST</footer>
+<footer>SWITCHBOT · FAN CONTROLLER 15.0 · WOFAN2 INTEGER PROBE LAB</footer>
 </main>
 
 <script>
@@ -1379,6 +1394,7 @@ function updateHypothesisPreview() {
 function updateHypothesisControls() {
   const connected = !!(server && server.connected && writeCharacteristic);
   ["send0204","send0205","sendCustomHex"].forEach(id => { if ($(id)) $(id).disabled = !connected; });
+  document.querySelectorAll(".wofan2-int-probe").forEach(btn => { btn.disabled = !connected; });
 }
 async function sendHypothesis(bytes, label) {
   if (!server || !server.connected || !writeCharacteristic) {
@@ -1412,6 +1428,41 @@ $("sendCustomHex").addEventListener("click", async () => {
     hypothesisObservations.push({time:new Date().toLocaleTimeString(), command:candidateHex(bytes), label:"custom command", result:"awaiting observation"});
     renderHypothesisObservations();
   } catch(e) { $("customHexFeedback").textContent = e.message || String(e); }
+});
+
+document.querySelectorAll(".wofan2-int-probe").forEach(btn => {
+  btn.addEventListener("click", async () => {
+    const valueHex = btn.dataset.value;
+    const bytes = [0x57,0x0F,0x41,0x04,0x01,
+      ...valueHex.match(/../g).map(x => parseInt(x,16))];
+    const hex = candidateHex(bytes);
+    $("wofan2ProbePreview").textContent =
+      "Candidate payload: " + hex + "\nInteger bytes (big-endian): " + valueHex;
+    if (!confirm(
+      "Send this UNVERIFIED WoFan2 command to " +
+      (device && device.name ? device.name : "the connected fan") + "?\n\n" +
+      hex + "\n\nThe command's meaning is unknown. It may cause unexpected movement. " +
+      "Only continue with the fan stationary and clear."
+    )) return;
+    btn.disabled = true;
+    try {
+      await writeBLE(bytes, "UNVERIFIED WoFan2 q56 integer probe (" + valueHex + ")");
+      $("wofan2ProbeFeedback").textContent =
+        "GATT write completed: " + hex +
+        ". This does not establish fan acceptance or positioning semantics.";
+      hypothesisObservations.push({
+        time:new Date().toLocaleTimeString(),
+        command:hex,
+        label:"WoFan2 q56 integer probe " + valueHex,
+        result:"awaiting observation"
+      });
+      renderHypothesisObservations();
+    } catch(e) {
+      $("wofan2ProbeFeedback").textContent = "Write failed: " + (e.message || e);
+    } finally {
+      updateHypothesisControls();
+    }
+  });
 });
 function renderHypothesisObservations() {
   $("hypothesisObservations").textContent = hypothesisObservations.length
