@@ -1,83 +1,73 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WoFan3 OTA lookup</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WoFan3 OTA lookup — signed request</title>
 <style>
-:root{color-scheme:light dark;font:16px system-ui,sans-serif}body{max-width:760px;margin:32px auto;padding:0 16px;line-height:1.5}
-h1{font-size:1.6rem}label{display:block;font-weight:600;margin:14px 0 5px}
-input,textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:11px;border:1px solid #8888;border-radius:8px}
-textarea{min-height:90px}button{cursor:pointer;margin-top:12px;font-weight:650}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.muted{opacity:.75;font-size:.92rem}
+:root{font:16px system-ui,sans-serif;color-scheme:light dark}body{max-width:780px;margin:28px auto;padding:0 16px;line-height:1.5}
+h1{font-size:1.55rem}label{display:block;font-weight:650;margin:13px 0 5px}
+input,button,textarea{box-sizing:border-box;width:100%;padding:11px;border:1px solid #8888;border-radius:8px;font:inherit}
+button{margin-top:12px;cursor:pointer;font-weight:650}textarea{min-height:120px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.note{padding:12px;border-left:4px solid #c88b2a;background:#8881}
 #status{white-space:pre-wrap;padding:12px;border:1px solid #8888;border-radius:8px;margin-top:16px}
-code{overflow-wrap:anywhere}.warning{border-left:4px solid #c98b26;padding:8px 12px;background:#8881}
-</style>
-</head>
+.small{opacity:.75;font-size:.9rem}a{overflow-wrap:anywhere}
+</style></head>
 <body>
-<h1>WoFan3 firmware lookup</h1>
-<p>Builds a firmware metadata request for the Standing Circulator Fan. It does not update the fan.</p>
-<div class="warning"><strong>Important:</strong> This page does not log in to SwitchBot or obtain a token. Paste a valid JWT only if you already have one. The token is sent only to the OTA endpoint below; it is not stored by this page. Do not paste your account password.</div>
-<label for="token">SwitchBot JWT / access token</label>
-<input id="token" type="password" autocomplete="off" placeholder="Paste token here">
-<div class="row">
- <div><label for="deviceId">Device ID (BLE MAC, no separators)</label><input id="deviceId" value="B0E9FEF74242"></div>
- <div><label for="deviceType">Device type</label><input id="deviceType" value="W1116000"></div>
+<h1>WoFan3 OTA lookup — signed request</h1>
+<p>This version generates the standard SwitchBot OpenAPI HMAC-SHA256 signature locally using Web Crypto. It sends a read-only firmware metadata query; it does not update the fan.</p>
+<div class="note"><strong>Important limitation:</strong> SwitchBot's public OpenAPI signing scheme is documented for <code>api.switch-bot.com</code>. The internal OTA endpoint may instead require an app JWT or a different signature. This page tests the standard signed headers against the OTA endpoint; an authentication error does not mean your credentials are invalid for the public API. Never enter your SwitchBot password here.</div>
+<label for="token">Developer Open Token</label><input id="token" type="password" autocomplete="off" placeholder="Paste Open Token">
+<label for="secret">Developer Secret Key</label><input id="secret" type="password" autocomplete="off" placeholder="Paste Secret Key">
+<div class="grid">
+<div><label for="deviceId">Device ID (BLE MAC, no separators)</label><input id="deviceId" value="B0E9FEF74242"></div>
+<div><label for="deviceType">Device type</label><input id="deviceType" value="W1116000"></div>
+</div><div class="grid">
+<div><label for="version">BLE firmware version</label><input id="version" value="1.6"></div>
+<div><label for="lang">Language</label><input id="lang" value="en"></div>
 </div>
-<div class="row">
- <div><label for="version">BLE firmware version</label><input id="version" value="1.6"></div>
- <div><label for="lang">Language code</label><input id="lang" value="en"></div>
-</div>
-<label for="endpoint">OTA endpoint</label>
-<input id="endpoint" value="https://wonderlabs.us.api.switchbot.net/firmware/v1/version/query">
-<button id="query">Query firmware metadata</button>
-<button id="copy" type="button">Copy request JSON</button>
-<label for="result">Server response</label>
-<textarea id="result" readonly placeholder="The OTA response will appear here."></textarea>
-<div id="packages"></div>
-<div id="status" role="status">Ready. No request has been sent.</div>
-<p class="muted">If the browser reports a CORS/network error, the server may not permit requests from local HTML pages. That does not prove the device code or token is wrong. In that case use the Python script from the previous message on your Mac. This page does not proxy requests or bypass authentication.</p>
+<label for="endpoint">OTA endpoint</label><input id="endpoint" value="https://wonderlabs.us.api.switchbot.net/firmware/v1/version/query">
+<button id="query">Sign and query OTA metadata</button>
+<button id="publicTest" type="button">Test credentials against public device-list API</button>
+<label for="result">Response JSON</label><textarea id="result" readonly placeholder="Response will appear here."></textarea>
+<div id="links"></div><div id="status" role="status">Ready. Credentials remain in this page's memory only until you close or reload it.</div>
+<p class="small">The page uses a fresh millisecond timestamp and UUID nonce for each request. It computes Base64(HMAC-SHA256(token + timestamp + nonce, secret)). It does not store credentials, send them to any third-party proxy, or print them in the response. Browser CORS may block direct requests from a local file.</p>
 <script>
 const $=id=>document.getElementById(id);
-function body(){
- return {langCode:$('lang').value.trim(),deviceList:[{
-  deviceID:$('deviceId').value.trim(),deviceType:$('deviceType').value.trim(),
-  bleVersion:$('version').value.trim()
- }]};
+function uuid(){return crypto.randomUUID?crypto.randomUUID(): 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)})}
+function b64(bytes){let s='';new Uint8Array(bytes).forEach(b=>s+=String.fromCharCode(b));return btoa(s)}
+async function signedHeaders(){
+ const token=$('token').value.trim(),secret=$('secret').value.trim();
+ if(!token||!secret)throw Error('Enter both your Open Token and Secret Key.');
+ if(!crypto.subtle)throw Error('Web Crypto unavailable. Open this page in a modern browser over HTTPS or localhost.');
+ const t=String(Date.now()),nonce=uuid(),data=new TextEncoder().encode(token+t+nonce);
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const signature=b64(await crypto.subtle.sign('HMAC',key,data)).toUpperCase();
+ return {'Authorization':token,'sign':signature,'t':t,'nonce':nonce,'Content-Type':'application/json','Accept':'application/json'};
 }
-$('copy').addEventListener('click',async()=>{
- try{await navigator.clipboard.writeText(JSON.stringify(body(),null,2));$('status').textContent='Request JSON copied.'}
- catch(e){$('status').textContent='Clipboard unavailable: '+e.message}
-});
-$('query').addEventListener('click',async()=>{
- const token=$('token').value.trim();
- if(!token){$('status').textContent='Enter a valid SwitchBot JWT/access token first.';return}
- const endpoint=$('endpoint').value.trim();
- let url;
- try{url=new URL(endpoint);if(url.protocol!=='https:')throw new Error('HTTPS required')}
- catch(e){$('status').textContent='Invalid endpoint: '+e.message;return}
- $('query').disabled=true;$('status').textContent='Sending read-only firmware metadata query…';$('packages').replaceChildren();$('result').value='';
+async function send(url,method,body){
+ const headers=await signedHeaders();
+ const r=await fetch(url,{method,headers,body:body?JSON.stringify(body):undefined});
+ const raw=await r.text();let data;try{data=JSON.parse(raw)}catch{data={rawResponse:raw}}
+ $('result').value=JSON.stringify(data,null,2);
+ if(!r.ok)throw Error('HTTP '+r.status+': '+raw.slice(0,700));
+ return data;
+}
+$('query').onclick=async()=>{
+ $('query').disabled=true;$('links').replaceChildren();$('status').textContent='Generating signature and querying OTA…';
  try{
-  const r=await fetch(url.href,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','Authorization':'Bearer '+token},body:JSON.stringify(body())});
-  const raw=await r.text();let data;try{data=JSON.parse(raw)}catch{data={rawResponse:raw}}
-  $('result').value=JSON.stringify(data,null,2);
-  if(!r.ok)throw new Error('HTTP '+r.status+' — '+raw.slice(0,500));
-  const found=[];
-  (function walk(x){if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==='object'){if(typeof x.url==='string')found.push(x);Object.values(x).forEach(walk)}})(data);
-  if(found.length){
-   found.forEach((item,i)=>{
-    const box=document.createElement('div');box.style.marginTop='14px';box.style.padding='12px';box.style.border='1px solid #8888';box.style.borderRadius='8px';
-    const title=document.createElement('strong');title.textContent='Package '+(i+1)+(item.version?' — '+item.version:'');box.append(title);
-    const detail=document.createElement('p');detail.textContent='MD5: '+(item.md5||'not supplied');box.append(detail);
-    const link=document.createElement('a');link.href=item.url;link.textContent='Open firmware download';link.target='_blank';link.rel='noopener noreferrer';box.append(link);
-    $('packages').append(box);
-   });
-   $('status').textContent='Query succeeded. Check the returned version and checksum before downloading.';
-  }else $('status').textContent='HTTP request succeeded, but no package URL was found in the response. Inspect the JSON.';
- }catch(e){
-  $('status').textContent='Request failed: '+e.message+'\n\nA browser CORS error is common for local HTML pages. No firmware was downloaded.';
- }finally{$('query').disabled=false;$('token').value='';}
-});
-</script>
-</body>
-</html>
+ const url=new URL($('endpoint').value.trim());if(url.protocol!=='https:')throw Error('HTTPS endpoint required.');
+ const body={langCode:$('lang').value.trim(),deviceList:[{deviceID:$('deviceId').value.trim(),deviceType:$('deviceType').value.trim(),bleVersion:$('version').value.trim()}]};
+ const data=await send(url.href,'POST',body),packages=[];
+ (function walk(x){if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==='object'){if(typeof x.url==='string')packages.push(x);Object.values(x).forEach(walk)}})(data);
+ if(packages.length){packages.forEach((v,i)=>{const d=document.createElement('p'),a=document.createElement('a');a.href=v.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open firmware package '+(i+1);d.append(a,document.createTextNode(' — version '+(v.version||'unknown')+'; MD5 '+(v.md5||'not supplied')));$('links').append(d)});$('status').textContent='Query succeeded. Verify the model/version and checksum before downloading.'}
+ else $('status').textContent='Request succeeded, but no package URL was found. Inspect response JSON.';
+ }catch(e){$('status').textContent='Failed: '+e.message+'\nIf this is a CORS error, the browser blocked the request before it reached the server.'}
+ finally{$('query').disabled=false}
+};
+$('publicTest').onclick=async()=>{
+ $('publicTest').disabled=true;$('status').textContent='Testing signed credentials against public SwitchBot API…';
+ try{const d=await send('https://api.switch-bot.com/v1.1/devices','GET');$('status').textContent='Public API request succeeded. Credentials and HMAC signing work for OpenAPI. This does not prove the internal OTA endpoint accepts the same authentication.'}
+ catch(e){$('status').textContent='Public API test failed: '+e.message}
+ finally{$('publicTest').disabled=false}
+};
+</script></body></html>
