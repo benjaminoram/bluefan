@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Standing Fan Control 7.0</title>
+<title>SwitchBot Standing Fan Diagnostic Console 8.0</title>
 <style>
 :root {
   color-scheme:dark;
@@ -72,6 +72,16 @@ small{font-size:11px;color:var(--muted)}
  max-height:320px;overflow:auto
 }
 .note{font-size:11px;color:var(--muted);line-height:1.6}
+input, select{
+  width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);
+  background:#121a15;color:var(--white);font:13px monospace;margin:7px 0 12px
+}
+.field-label{font-size:11px;color:var(--muted);display:block;margin-top:10px}
+.console-output{
+  white-space:pre-wrap;overflow-wrap:anywhere;background:#121a15;
+  border:1px solid var(--line);border-radius:9px;padding:11px;
+  font:11px/1.6 monospace;color:#c0d2c3;min-height:42px
+}
 .hidden{display:none}
 footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 </style>
@@ -82,7 +92,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <div class="logo">✳</div>
  <div>
   <h1>SwitchBot BLE Explorer</h1>
-  <p>Standing Circulator Fan · status display and verified power control</p>
+  <p>Standing Circulator Fan · BLE diagnostics and restricted command console</p>
  </div>
 </header>
 
@@ -156,6 +166,37 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <p class="note" id="controlNote">Connect to a fan to enable power controls.</p>
 </section>
 
+<section class="card" id="commandConsole">
+ <h2>08 / Bluetooth command console</h2>
+ <p>
+ Send only commands recognised by the Standing Fan protocol reference.
+ Arbitrary or unknown byte sequences are blocked. Write commands require
+ a confirmation prompt. Keep the fan clear of objects while testing.
+ </p>
+ <div class="actions">
+  <button id="readExtended">Read fan status</button>
+  <button id="readBasic">Read basic info</button>
+ </div>
+ <label class="field-label" for="manualHex">Command bytes (hex)</label>
+ <input id="manualHex" type="text" autocapitalize="characters"
+        spellcheck="false" value="57 0F 41 03 02 14"
+        placeholder="57 0F 41 03 02 14">
+ <div class="actions">
+  <button class="primary" id="sendManual" disabled>Validate & send</button>
+ </div>
+ <p class="note" id="consoleHelp">
+ Example shown: set speed to 20% (0x14). Only documented command patterns
+ are accepted; unknown commands are rejected.
+ </p>
+ <label class="field-label" for="speedValue">Set speed (1–100%)</label>
+ <input id="speedValue" type="number" min="1" max="100" step="1" value="20">
+ <div class="actions">
+  <button id="setSpeed" disabled>Send speed setting</button>
+  <button id="powerAndSpeed" disabled>Power on + set 20%</button>
+ </div>
+ <div class="console-output" id="consoleResult">Waiting for a fan connection.</div>
+</section>
+
 <section class="card">
  <h2>04 / Diagnostic log</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
@@ -169,7 +210,7 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <h2>05 / Next steps</h2>
  <p>
  The SwitchBot service has been identified. This version displays
- decoded fan status and provides verified Power On/Off commands:
+ decoded fan status, Power On/Off, and a restricted diagnostic console:
  </p>
  <div>
   <span class="tag">Fan power</span>
@@ -180,10 +221,11 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
   <span class="tag">Night light</span>
   <span class="tag">Battery status</span>
   <span class="tag">Power On / Off</span>
+  <span class="tag">Restricted command console</span>
  </div>
 </section>
 
-<footer>SWITCHBOT · LOCAL BLUETOOTH STATUS & POWER CONTROL 7.0</footer>
+<footer>SWITCHBOT · LOCAL BLE DIAGNOSTIC CONSOLE 8.0</footer>
 </main>
 
 <script>
@@ -318,6 +360,8 @@ function updatePowerButtons() {
     : fanIsOn === null
       ? "Connected. Waiting for a status packet before enabling controls."
       : "Current reported state: " + (fanIsOn ? "ON" : "OFF") + ".";
+  ["readExtended","readBasic"].forEach(id => $(id).disabled = !connected);
+  ["sendManual","setSpeed","powerAndSpeed"].forEach(id => $(id).disabled = !connected);
 }
 
 async function sendPowerCommand(turnOn) {
@@ -362,6 +406,141 @@ async function sendPowerCommand(turnOn) {
     $("controlNote").textContent = "Command failed; see diagnostic log.";
   } finally {
     updatePowerButtons();
+  }
+}
+
+function parseHexInput(text) {
+  const cleaned = text.trim().replace(/0x/gi, "").replace(/[,;]+/g, " ");
+  if (!cleaned || !/^[0-9a-fA-F\s-]+$/.test(cleaned)) {
+    throw new Error("Enter hexadecimal bytes only, separated by spaces.");
+  }
+  const tokens = cleaned.split(/[\s-]+/).filter(Boolean);
+  if (tokens.some(token => !/^[0-9a-fA-F]{2}$/.test(token))) {
+    throw new Error("Each byte must contain exactly two hex digits.");
+  }
+  if (tokens.length > 20) throw new Error("Maximum command length is 20 bytes.");
+  return tokens.map(token => parseInt(token, 16));
+}
+
+function commandAllowed(bytes) {
+  const hex = bytes.map(b => b.toString(16).padStart(2, "0")).join("").toLowerCase();
+
+  // Read-only requests.
+  if (hex === "5702" || hex === "570f428102") {
+    return {allowed:true, readOnly:true, description:"Read device information"};
+  }
+
+  // Documented power commands.
+  if (hex === "570f410101") {
+    return {allowed:true, readOnly:false, description:"Power ON"};
+  }
+  if (hex === "570f410102") {
+    return {allowed:true, readOnly:false, description:"Power OFF"};
+  }
+
+  // Documented fan speed command: 1–100 percent.
+  if (/^570f410302([0-9a-f]{2})$/.test(hex)) {
+    const speed = parseInt(hex.slice(-2), 16);
+    if (speed >= 1 && speed <= 100) {
+      return {allowed:true, readOnly:false, description:"Set fan speed to " + speed + "%"};
+    }
+  }
+
+  // Documented standing-fan modes: normal, natural, sleep, baby, custom natural.
+  const modes = {
+    "570f41030101ff":"Set Normal mode",
+    "570f41030102ff":"Set Natural mode",
+    "570f41030103":"Set Sleep mode",
+    "570f41030104":"Set Baby mode",
+    "570f41030105":"Set Custom Natural mode"
+  };
+  if (modes[hex]) {
+    return {allowed:true, readOnly:false, description:modes[hex]};
+  }
+
+  return {allowed:false, readOnly:false, description:"Blocked: command is not in the verified allow-list."};
+}
+
+async function sendConsoleBytes(bytes, description, readOnly) {
+  if (!server || !server.connected || !writeCharacteristic) {
+    throw new Error("Connect to a fan first.");
+  }
+
+  const hex = bytes.map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+  if (!readOnly) {
+    const accepted = window.confirm(
+      "Send this command to " + (device && device.name ? device.name : "the connected fan") +
+      "?\n\n" + description + "\n" + hex +
+      "\n\nOnly continue if the fan is clear and safe to test."
+    );
+    if (!accepted) {
+      log("Command cancelled by user: " + hex);
+      $("consoleResult").textContent = "Cancelled: " + description;
+      return;
+    }
+  }
+
+  $("consoleResult").textContent = "Sending: " + description + "\n" + hex;
+  log("CONSOLE → " + description + " [" + hex + "]");
+
+  if (writeCharacteristic.properties.write) {
+    await writeCharacteristic.writeValueWithResponse(new Uint8Array(bytes));
+  } else if (writeCharacteristic.properties.writeWithoutResponse) {
+    await writeCharacteristic.writeValueWithoutResponse(new Uint8Array(bytes));
+  } else {
+    throw new Error("The command characteristic does not support writing.");
+  }
+
+  log("CONSOLE write completed for: " + description);
+  $("consoleResult").textContent = "Write completed: " + description +
+    "\n" + hex + "\nSee log below for notifications.";
+
+  if (!readOnly && description !== "Read device information") {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await sendReadOnlyRequest(
+      [0x57, 0x0F, 0x42, 0x81, 0x02],
+      "Status refresh after " + description
+    );
+  }
+}
+
+async function sendManualCommand() {
+  try {
+    const bytes = parseHexInput($("manualHex").value);
+    const validation = commandAllowed(bytes);
+    if (!validation.allowed) {
+      $("consoleResult").textContent = validation.description;
+      log("CONSOLE BLOCKED unrecognised command: " +
+        bytes.map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(" "));
+      return;
+    }
+    await sendConsoleBytes(bytes, validation.description, validation.readOnly);
+  } catch (error) {
+    $("consoleResult").textContent = "Error: " + error.message;
+    log("CONSOLE ERROR: " + error.message);
+  }
+}
+
+async function setFanSpeedFromField() {
+  const speed = Number($("speedValue").value);
+  if (!Number.isInteger(speed) || speed < 1 || speed > 100) {
+    $("consoleResult").textContent = "Speed must be a whole number from 1 to 100.";
+    return;
+  }
+  const bytes = [0x57,0x0F,0x41,0x03,0x02,speed];
+  $("manualHex").value = bytes.map(b => b.toString(16).padStart(2,"0").toUpperCase()).join(" ");
+  const validation = commandAllowed(bytes);
+  await sendConsoleBytes(bytes, validation.description, false);
+}
+
+async function powerOnThenSetTwenty() {
+  try {
+    await sendConsoleBytes([0x57,0x0F,0x41,0x01,0x01], "Power ON", false);
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await sendConsoleBytes([0x57,0x0F,0x41,0x03,0x02,0x14], "Set fan speed to 20%", false);
+  } catch (error) {
+    $("consoleResult").textContent = "Sequence stopped: " + error.message;
+    log("CONSOLE SEQUENCE ERROR: " + error.message);
   }
 }
 
@@ -637,6 +816,13 @@ async function discoverServices() {
 $("connect").addEventListener("click",connect);
 $("powerOn").addEventListener("click", () => sendPowerCommand(true));
 $("powerOff").addEventListener("click", () => sendPowerCommand(false));
+$("readExtended").addEventListener("click", () =>
+  sendReadOnlyRequest([0x57,0x0F,0x42,0x81,0x02], "Manual extended status request"));
+$("readBasic").addEventListener("click", () =>
+  sendReadOnlyRequest([0x57,0x02], "Manual basic information request"));
+$("sendManual").addEventListener("click", sendManualCommand);
+$("setSpeed").addEventListener("click", setFanSpeedFromField);
+$("powerAndSpeed").addEventListener("click", powerOnThenSetTwenty);
 
 $("disconnect").addEventListener("click",()=>{
   if (device && device.gatt.connected) {
