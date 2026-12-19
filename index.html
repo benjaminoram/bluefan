@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111713">
-<title>SwitchBot Fan Controller 13.0 · Acknowledgement Lab</title>
+<title>SwitchBot Fan Controller 14.0 · Fan2 Position Protocol Lab</title>
 <style>
 :root {
   color-scheme:dark;
@@ -107,8 +107,8 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
 <header>
  <div class="logo">✳</div>
  <div>
-  <h1>SwitchBot Fan Controller</h1>
-  <p>WoFan2 · known-good response comparison and positioning research</p>
+  <h1>SwitchBot Fan Controller · Stage 14</h1>
+  <p>WoFan2 · controlled tests of Fan Pro-derived angle-command hypotheses</p>
  </div>
 </header>
 
@@ -325,6 +325,55 @@ footer{text-align:center;color:var(--muted);font-size:10px;padding:15px}
  <p class="note">The scan is intentionally limited to one speculative subcommand family. If all eight candidates do nothing, that does not prove positioning is unsupported; it means this hypothesis was unsuccessful.</p>
 </section>
 
+
+<section class="card" id="fan2HypothesisLab">
+ <h2>10 / Fan Pro-derived angle-command test (unverified on WoFan2)</h2>
+ <p><strong>Important:</strong> These byte patterns were recovered from the separate Fan Pro service, not the WoFan2 implementation. They are experimental hypotheses only. They may be ignored by WoFan2. Send one command at a time, keep the fan clear, and stop if movement is unexpected. Do not run an automatic sweep.</p>
+ <div class="control-group">
+  <div class="control-heading">TWO PARAMETER BYTES</div>
+  <p class="note">The app code constructs <code>57 0F 41 02 04 LR UD</code> and <code>57 0F 41 02 05 LR UD</code>. The meanings and accepted values of LR and UD on WoFan2 are unknown. Start with the defaults only if you are comfortable testing an unverified command.</p>
+  <label class="field-label" for="lrByte">Left/right parameter (hex)</label>
+  <select id="lrByte" class="control-select">
+   <option value="00">00</option><option value="01">01</option><option value="02">02</option><option value="03">03</option><option value="05">05</option><option value="0A">0A</option><option value="1E">1E</option><option value="2D">2D</option><option value="5A">5A</option><option value="FF">FF</option>
+  </select>
+  <label class="field-label" for="udByte">Up/down parameter (hex)</label>
+  <select id="udByte" class="control-select">
+   <option value="00">00</option><option value="01">01</option><option value="02">02</option><option value="03">03</option><option value="05">05</option><option value="0A">0A</option><option value="1E">1E</option><option value="2D">2D</option><option value="5A">5A</option><option value="FF">FF</option>
+  </select>
+  <div class="console-output" id="hypothesisPreview">02 04 pattern: 57 0F 41 02 04 00 00
+02 05 pattern: 57 0F 41 02 05 00 00</div>
+  <div class="actions controller-actions" style="margin-top:10px">
+   <button id="send0204" disabled>Send 02 04 pattern</button>
+   <button id="send0205" disabled>Send 02 05 pattern</button>
+  </div>
+  <div class="note" id="hypothesisFeedback">Connect to WoFan2 to enable these experimental writes.</div>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">SINGLE CUSTOM HEX COMMAND</div>
+  <p class="note">For testing a command recovered from a trace or source. Enter space-separated hexadecimal bytes. This does not validate protocol support.</p>
+  <label class="field-label" for="customHex">Command bytes</label>
+  <input id="customHex" type="text" value="57 0F 41 02 04 00 00" spellcheck="false" autocapitalize="off">
+  <div class="actions">
+   <button id="sendCustomHex" disabled>Send this exact command</button>
+  </div>
+  <div class="note" id="customHexFeedback">No custom command sent.</div>
+ </div>
+ <div class="control-group">
+  <div class="control-heading">TEST OBSERVATION</div>
+  <p class="note">After each individual write, note whether the head moved, whether it moved horizontally or vertically, and whether the notification/status changed. A successful GATT write only confirms transport, not that the fan accepted the command.</p>
+  <div class="actions">
+   <button data-hyp-observation="horizontal movement">Horizontal movement</button>
+   <button data-hyp-observation="vertical movement">Vertical movement</button>
+   <button data-hyp-observation="homing movement">Homing movement</button>
+   <button data-hyp-observation="no movement">No movement</button>
+  </div>
+  <div class="console-output" id="hypothesisObservations">No observations recorded.</div>
+  <div class="actions" style="margin-top:8px">
+   <button id="copyHypothesisLog">Copy hypothesis test log</button>
+   <button id="clearHypothesisLog">Clear observations</button>
+  </div>
+ </div>
+</section>
 <section class="card">
  <h2>05 / Diagnostic log · BLE TX/RX</h2>
  <div id="log">Waiting for Bluetooth connection...</div>
@@ -387,6 +436,8 @@ function log(message) {
 
 function setStatus(text,connected=false) {
   if (typeof updateCandidateControls === "function") updateCandidateControls();
+  if (typeof updateHypothesisControls === "function") updateHypothesisControls();
+  if (typeof updateHypothesisControls === "function") updateHypothesisControls();
   $("status").textContent=text;
   $("dot").classList.toggle("on",connected);
 }
@@ -1172,6 +1223,7 @@ $("copy").addEventListener("click",async()=>{
 
 log("BLE acknowledgement lab 13.0 initialised.");
 log("Trace scope: writes and notifications visible to this page only; other apps cannot be intercepted.");
+updateHypothesisControls();
 log("Browser: " + navigator.userAgent);
 log("Secure context: " + window.isSecureContext);
 log("Web Bluetooth: " + !!navigator.bluetooth);
@@ -1296,6 +1348,90 @@ $("resetCandidateScan").addEventListener("click", () => {
   $("candidateNow").textContent = "None";
   $("candidateBytes").textContent = "--";
   updateCandidateControls();
+});
+
+
+// Stage 14: cautious, one-at-a-time tests of Fan Pro-derived command shapes.
+// These are NOT verified WoFan2 commands.
+const hypothesisObservations = [];
+function parseHexBytes(text) {
+  const cleaned = text.trim().replace(/[,;]+/g, " ").replace(/\s+/g, " ");
+  if (!cleaned) throw new Error("Enter hexadecimal bytes first.");
+  const parts = cleaned.split(" ");
+  if (parts.some(p => !/^[0-9a-fA-F]{2}$/.test(p))) {
+    throw new Error("Use two-digit hex bytes separated by spaces, e.g. 57 0F 41 02 04 00 00.");
+  }
+  return parts.map(p => parseInt(p, 16));
+}
+function selectedHypothesisBytes(opcode) {
+  return [0x57,0x0F,0x41,0x02,opcode,
+    parseInt($("lrByte").value,16), parseInt($("udByte").value,16)];
+}
+function updateHypothesisPreview() {
+  const lr = $("lrByte").value, ud = $("udByte").value;
+  $("hypothesisPreview").textContent =
+    "02 04 pattern: 57 0F 41 02 04 " + lr + " " + ud +
+    "\n02 05 pattern: 57 0F 41 02 05 " + lr + " " + ud;
+}
+["lrByte","udByte"].forEach(id => $(id).addEventListener("change", updateHypothesisPreview));
+function updateHypothesisControls() {
+  const connected = !!(server && server.connected && writeCharacteristic);
+  ["send0204","send0205","sendCustomHex"].forEach(id => { if ($(id)) $(id).disabled = !connected; });
+}
+async function sendHypothesis(bytes, label) {
+  if (!server || !server.connected || !writeCharacteristic) {
+    $("hypothesisFeedback").textContent = "Not connected; no command sent.";
+    return;
+  }
+  const hex = candidateHex(bytes);
+  if (!confirm("Send this unverified command to WoFan2?\n\n" + hex +
+      "\n\nThis pattern comes from the separate Fan Pro service and may not be supported by WoFan2. Continue only with the fan clear.")) return;
+  try {
+    await writeBLE(bytes, "UNVERIFIED WoFan2 hypothesis: " + label);
+    $("hypothesisFeedback").textContent = "GATT write completed: " + hex +
+      ". This does NOT prove WoFan2 accepted the command; observe the fan and notifications.";
+    hypothesisObservations.push({time:new Date().toLocaleTimeString(), command:hex, label, result:"awaiting observation"});
+    renderHypothesisObservations();
+  } catch(e) {
+    $("hypothesisFeedback").textContent = "Write failed: " + (e.message || e);
+  }
+}
+$("send0204").addEventListener("click", () => sendHypothesis(selectedHypothesisBytes(0x04), "Fan Pro 02 04 angle-adjustment pattern"));
+$("send0205").addEventListener("click", () => sendHypothesis(selectedHypothesisBytes(0x05), "Fan Pro 02 05 return-to-position pattern"));
+$("sendCustomHex").addEventListener("click", async () => {
+  try {
+    const bytes = parseHexBytes($("customHex").value);
+    if (bytes.length < 5 || bytes.length > 20) throw new Error("Command length must be 5–20 bytes.");
+    if (!confirm("Send exact custom bytes to WoFan2?\n\n" + candidateHex(bytes) +
+      "\n\nOnly proceed if you understand this command is experimental.")) return;
+    await writeBLE(bytes, "CUSTOM EXPERIMENTAL command");
+    $("customHexFeedback").textContent = "GATT write completed: " + candidateHex(bytes) +
+      ". Fan acceptance is not confirmed.";
+    hypothesisObservations.push({time:new Date().toLocaleTimeString(), command:candidateHex(bytes), label:"custom command", result:"awaiting observation"});
+    renderHypothesisObservations();
+  } catch(e) { $("customHexFeedback").textContent = e.message || String(e); }
+});
+function renderHypothesisObservations() {
+  $("hypothesisObservations").textContent = hypothesisObservations.length
+    ? hypothesisObservations.map((x,i) => `${i+1}. ${x.time} | ${x.command} | ${x.label} | ${x.result}`).join("\n")
+    : "No observations recorded.";
+}
+document.querySelectorAll("[data-hyp-observation]").forEach(button => {
+  button.addEventListener("click", () => {
+    const last = hypothesisObservations[hypothesisObservations.length-1];
+    if (!last) { $("hypothesisFeedback").textContent = "Send a test command before recording an observation."; return; }
+    last.result = button.dataset.hypObservation;
+    renderHypothesisObservations();
+    log("HYPOTHESIS OBSERVATION: " + last.command + " → " + last.result);
+  });
+});
+$("copyHypothesisLog").addEventListener("click", async () => {
+  const text = hypothesisObservations.map((x,i) => `${i+1}. ${x.time} | ${x.command} | ${x.label} | ${x.result}`).join("\n") || "No hypothesis tests recorded.";
+  try { await navigator.clipboard.writeText(text); $("hypothesisFeedback").textContent = "Test log copied."; }
+  catch(e) { $("hypothesisFeedback").textContent = text; }
+});
+$("clearHypothesisLog").addEventListener("click", () => {
+  hypothesisObservations.length = 0; renderHypothesisObservations();
 });
 
 </script>
